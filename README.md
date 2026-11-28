@@ -49,7 +49,7 @@ delete_shots、move_shots、edit_scenes、edit_columns、edit_plans、update_cal
 
 1. Google Cloud Console → API 和服務 → 憑證 → 建立 OAuth 用戶端 ID(網頁應用程式),
    「已授權的 JavaScript 來源」填網站網址(例 `https://example.com:8443`)。
-2. compose 填 `GOOGLE_CLIENT_ID`、`SHOTDESK_USERS`(允許的信箱),要給 agent 用再填 `SHOTDESK_KEY`。
+2. compose 填 `GOOGLE_CLIENT_ID`(要 Google 登入才填);不想開放註冊就設 `SHOTDESK_SIGNUP: "off"`,要給 agent 用再填 `SHOTDESK_KEY`。
 3. 對外請走 HTTPS(反向代理)。開網站會跳出 Google 登入,名單內的帳號共用同一份資料。
 
 網頁每 30 秒自動拉取,agent 改的內容會自己出現。

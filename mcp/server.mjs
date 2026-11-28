@@ -26,6 +26,12 @@ const SITE = (process.env.SHOTDESK_SITE || '').replace(/\/$/, '');
 // ---------- 檔案儲存(SHOTDESK_DATA):回應格式比照 GitHub Contents API,網頁與工具共用同一套邏輯 ----------
 const DATA = process.env.SHOTDESK_DATA;
 const sha1 = b => createHash('sha1').update(b).digest('hex');
+const QUOTA = (Number(process.env.SHOTDESK_QUOTA_MB) || 2048) * 1048576, MAX_FILES = 5000, MAX_FILE = 12 * 1048576;
+function usage(base) {
+  let bytes = 0, files = 0;
+  for (const d of ['projects', 'images']) { const dir = path.join(base, d); if (existsSync(dir)) for (const n of readdirSync(dir)) { bytes += statSync(path.join(dir, n)).size; files++; } }
+  return { bytes, files };
+}
 function fsApi(base, p, { method = 'GET', body } = {}) {
   const j = (status, o = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   const m = /^contents\/(projects|images)(?:\/([\w-]+\.(?:json|jpg)))?$/.exec(p);
@@ -48,6 +54,9 @@ function fsApi(base, p, { method = 'GET', body } = {}) {
     if (cur && !body?.sha) return j(422, { message: 'exists' });
     if (cur && body.sha !== sha1(cur)) return j(409, { message: 'sha mismatch' });
     const buf = Buffer.from(body?.content || '', 'base64');
+    if (buf.length > MAX_FILE) return j(413, { message: '單一檔案超過 12MB' });
+    const u = usage(base);
+    if (u.bytes - (cur ? cur.length : 0) + buf.length > QUOTA || (!cur && u.files >= MAX_FILES)) return j(507, { message: '這個帳號的儲存空間已滿' });
     mkdirSync(dir, { recursive: true });
     writeFileSync(file + '.tmp', buf); renameSync(file + '.tmp', file);
     return j(cur ? 200 : 201, { content: { sha: sha1(buf) } });
@@ -75,8 +84,12 @@ function addUser(fields) {
   return u;
 }
 const hashPw = (pw, salt) => scryptSync(pw, salt, 32);
-const fails = new Map();                              // 帳號 → 最近失敗時間,擋暴力猜密碼
-function tooMany(name) { const t = (fails.get(name) || []).filter(x => x > Date.now() - 6e5); fails.set(name, t); return t.length >= 8; }
+const fails = new Map();                              // 鍵 → 最近事件時間,擋暴力猜密碼與灌註冊
+function tooMany(key, max = 8, win = 6e5) { const t = (fails.get(key) || []).filter(x => x > Date.now() - win); fails.set(key, t); return t.length >= max; }
+const hit = key => { (fails.get(key) || fails.set(key, []).get(key)).push(Date.now()); };
+setInterval(() => { const old = Date.now() - 864e5; for (const [k, t] of fails) if (!t.some(x => x > old)) fails.delete(k); }, 6e5).unref();
+// 來源 IP:取反向代理附加的最後一個 X-Forwarded-For(前面的可由用戶端偽造)
+const ipOf = h => String(h['x-forwarded-for'] || '').split(',').at(-1).trim() || h['x-real-ip'] || h['x-peer'] || 'direct';
 let secret;
 function getSecret() {
   if (secret) return secret;
@@ -102,14 +115,17 @@ export async function handleApi(method, p, headers, bodyText) {
   if (p === '/api/config') return j(200, { google: GCID || null, signup: SIGNUP });
   let body; try { body = bodyText ? JSON.parse(bodyText) : undefined; } catch { return j(400, { error: 'bad json' }); }
   const signedIn = u => j(200, { session: makeSession(u.id), name: u.name, mcp: u.mcp });
+  const ip = ipOf(headers);
   if (p === '/api/register' && method === 'POST') {
     if (!SIGNUP) return j(403, { error: '目前不開放註冊' });
+    if (tooMany('reg:' + ip, 5, 36e5) || tooMany('reg:*', 30, 864e5)) return j(429, { error: '註冊太頻繁,請稍後再試' });
     const name = String(body?.user || '').trim().toLowerCase(), pw = String(body?.password || '');
     if (!/^[a-z0-9._@-]{3,64}$/.test(name)) return j(400, { error: '帳號要 3–64 個字,只能用英數字和 . _ @ -' });
     if (pw.length < 8 || pw.length > 200) return j(400, { error: '密碼至少 8 個字' });
     if (findUser(u => u.name === name)) return j(409, { error: '這個帳號已經有人用了' });
     if (Object.keys(loadUsers()).length >= MAX_USERS) return j(403, { error: '帳號數已達上限' });
     const salt = randomBytes(16).toString('hex');
+    hit('reg:' + ip); hit('reg:*');
     return signedIn(addUser({ name, salt, hash: hashPw(pw, salt).toString('hex') }));
   }
   if (p === '/api/login' && method === 'POST') {
@@ -122,15 +138,17 @@ export async function handleApi(method, p, headers, bodyText) {
       if (!u) {
         if (!SIGNUP) return j(403, { error: '目前不開放註冊' });
         if (Object.keys(loadUsers()).length >= MAX_USERS) return j(403, { error: '帳號數已達上限' });
+        if (tooMany('reg:' + ip, 5, 36e5) || tooMany('reg:*', 30, 864e5)) return j(429, { error: '註冊太頻繁,請稍後再試' });
+        hit('reg:' + ip); hit('reg:*');
         u = addUser({ name: t.email.toLowerCase(), google: t.sub });
       }
       return signedIn(u);
     }
     const name = String(body?.user || '').trim().toLowerCase(), pw = String(body?.password || '');
-    if (tooMany(name)) return j(429, { error: '嘗試太多次,請 10 分鐘後再試' });
+    if (tooMany(name + '|' + ip) || tooMany('ip:' + ip, 40)) return j(429, { error: '嘗試太多次,請 10 分鐘後再試' });
     const u = findUser(x => x.name === name && x.hash);
     const good = u && timingSafeEqual(hashPw(pw, u.salt), Buffer.from(u.hash, 'hex'));
-    if (!good) { fails.get(name).push(Date.now()); return j(401, { error: '帳號或密碼不對' }); }
+    if (!good) { hit(name + '|' + ip); hit('ip:' + ip); return j(401, { error: '帳號或密碼不對' }); }
     return signedIn(u);
   }
   const uid = checkSession(headers.authorization);
@@ -188,7 +206,10 @@ async function write(p, sha, msg) {
   p.updatedAt = Date.now();
   await gh(`contents/projects/${p.id}.json`, { method: 'PUT', body: { message: `mcp: ${msg}`, content: Buffer.from(JSON.stringify(p)).toString('base64'), sha } });
 }
+let REMOTE = false; // 以 --http 對外提供服務時為 true
 async function uploadImage(file) {
+  // 網址模式的呼叫者在遠端,image_path 會變成讀取伺服器上的任意檔案,一律拒絕
+  if (REMOTE) throw new Error('網址模式不支援 image_path(不能讀取伺服器上的檔案),請在網頁上傳圖片');
   const size = statSync(file).size;
   if (size > 8 * 1024 * 1024) throw new Error(`圖片太大(${(size / 1048576).toFixed(1)}MB,上限 8MB):${file}`);
   const id = M.uid();
@@ -456,6 +477,7 @@ const tools = {
 
 // ---------- JSON-RPC ----------
 async function handle(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
   const reply = result => m.id === undefined ? null : { jsonrpc: '2.0', id: m.id, result };
   try {
     if (m.method === 'initialize') return reply({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shotdesk', version: '1.0.0' },
@@ -500,15 +522,24 @@ const httpAt = process.argv.indexOf('--http');
 if (httpAt > 0) {
   const { createServer } = await import('node:http');
   const port = Number(process.argv[httpAt + 1]) || 8787;
+  REMOTE = true;
   // 同一個埠也提供網站本身(只給白名單內的靜態檔),方便整包放在 NAS 上
   const root = path.join(here, '..');
   const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js', '/logo.svg': 'logo.svg' };
   const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml' };
   const host = process.env.HOST || '127.0.0.1';
-  createServer(async (req, res) => {
+  const SEC = {
+    'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+    'strict-transport-security': 'max-age=31536000',
+    'content-security-policy': "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: https:; connect-src 'self' https://accounts.google.com https://api.github.com; frame-src https://accounts.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  };
+  process.on('unhandledRejection', e => console.error('unhandledRejection', e?.message || e));
+  const serve = async (req, res) => {
+    for (const [k, v] of Object.entries(SEC)) res.setHeader(k, v);
+    req.headers['x-peer'] = req.socket.remoteAddress || '';
     const p = req.url.split('?')[0];
     if (p === '/mcp' || p.startsWith('/mcp/')) {
-      let body = ''; for await (const c of req) body += c;
+      let body = ''; for await (const c of req) { body += c; if (body.length > 4e6) { res.writeHead(413); return res.end(); } }
       const r = await handleHttp(req.method, req.url, req.headers, body);
       res.writeHead(r.status, r.headers); return res.end(r.body);
     }
@@ -522,7 +553,8 @@ if (httpAt > 0) {
     if (!f || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] + '; charset=utf-8', 'cache-control': 'no-cache' });
     res.end(readFileSync(path.join(root, f)));
-  }).listen(port, host, () => console.error(`shotdesk  site http://${host}:${port}/  mcp http://${host}:${port}/mcp`));
+  };
+  createServer((req, res) => serve(req, res).catch(e => { console.error('request failed', e?.message || e); if (!res.headersSent) res.writeHead(500); res.end(); })).listen(port, host, () => console.error(`shotdesk  site http://${host}:${port}/  mcp http://${host}:${port}/mcp`));
 } else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   createInterface({ input: process.stdin }).on('line', async line => {
     if (!line.trim()) return;
