@@ -5,7 +5,7 @@
 const selected = new Set();
 const batch = { on: false, sel: new Set(), anchor: null };
 let armed = null; // 已點一次、等待上傳或貼上的畫面格 "rowId|key"
-const S0 = 90; // 排序欄寬
+const S0W = 90; // 排序欄寬
 
 const ROW_COLORS = ['', '#fde4e4', '#fdebd3', '#fdf6c8', '#e3f5df', '#dcf3f4', '#e1e9fd', '#ebe5fb', '#f9e2f0', '#e6e8ec'];
 // 篩選(只影響畫面,不存檔):同一組內任一符合,不同組之間都要符合;hide = 改成隱藏符合的
@@ -23,7 +23,8 @@ function viewBoard(p) {
   [...selected].forEach(id => p.rows.some(r => r.id === id && filtPass(r)) || selected.delete(id));
   const shown = () => shotsOf(p).filter(filtPass);
   const old = $('.tablewrap', main), keep = old ? [old.scrollLeft, old.scrollTop] : [0, 0];
-  const total = S0 + s.noWidth + cols.reduce((a, c) => a + c.width, 0) + 60;
+  const mob = isMob(), S0 = mob ? 0 : S0W; // 手機不顯示排序欄(改用勾選後的工具列移動)
+  const total = S0 + s.noWidth + cols.reduce((a, c) => a + c.width, 0) + (mob ? 24 : 60);
   const redraw = () => viewBoard(p);
   const rowOf = el => p.rows.find(r => r.id === el.closest('tr[data-id]')?.dataset.id);
   const sceneCount = r => { let n = 0; for (let i = p.rows.indexOf(r) + 1; i < p.rows.length && p.rows[i].kind !== 'scene'; i++) n++; return n; };
@@ -73,13 +74,14 @@ function viewBoard(p) {
       <div class="split"><button class="btn primary" data-act="add">${icon('add')}新建</button><button class="btn primary" data-act="addmenu">${icon('expand_more')}</button></div>
       <span class="grow"></span>
       <button class="btn ${filtCount() ? 'filt-on' : ''}" data-act="filter">${icon('filter_list')}篩選${filtCount() ? ` ${filtCount()}` : ''}</button>
-      <button class="btn" data-act="batch">${icon('edit_square')}批次模式</button>
-      <button class="btn" data-act="selmenu">${icon('select')}選擇${icon('arrow_drop_down')}</button>
-      <button class="btn" data-act="settings">${icon('format_list_bulleted')}分鏡設定${icon('arrow_drop_down')}</button>
-      <button class="btn" data-act="columns">${icon('settings')}欄位設定</button>`}
+      <button class="btn dsk" data-act="batch">${icon('edit_square')}批次模式</button>
+      <button class="btn dsk" data-act="selmenu">${icon('select')}選擇${icon('arrow_drop_down')}</button>
+      <button class="btn dsk" data-act="settings">${icon('format_list_bulleted')}分鏡設定${icon('arrow_drop_down')}</button>
+      <button class="btn dsk" data-act="columns">${icon('settings')}欄位設定</button>
+      <button class="btn mob" data-act="msettings">${icon('tune')}設定</button>`}
     </div>
-    <div class="tablewrap ${batch.on ? 'batchmode' : ''}"><table class="board fs-${s.font} al-${s.align} ${s.rowH ? 'hasrowh' : ''}" style="width:${total}px;--ratio:${s.ratio};--fit:${s.fit};--s1:${S0}px;${s.rowH ? `--rowh:${s.rowH}px` : ''}">
-      <colgroup><col style="width:${S0}px"><col style="width:${s.noWidth}px">${cols.map(c => `<col style="width:${c.width}px">`).join('')}<col style="width:60px"></colgroup>
+    <div class="tablewrap ${batch.on ? 'batchmode' : ''}"><table class="board fs-${s.font} al-${s.align} ${s.rowH ? 'hasrowh' : ''}" style="width:${total}px;--ratio:${s.ratio};--fit:${s.fit};--s1:${S0}px;${s.rowH ? `--rowh:${s.rowH}px;` : ''}${mob ? `zoom:${mzoom()}` : ''}">
+      <colgroup><col style="width:${S0}px"><col style="width:${s.noWidth}px">${cols.map(c => `<col style="width:${c.width}px">`).join('')}<col style="width:${mob ? 24 : 60}px"></colgroup>
       <thead><tr>
         <th class="sticky s0">排序</th>
         <th class="sticky s1" data-col="__no">${selected.size && !batch.on ? `<button class="selc ${allSel ? 'on' : ''}" data-act="selall">${allSel ? icon('check') : ''}</button>` : ''}鏡號<i class="rz"></i></th>
@@ -208,9 +210,13 @@ function viewBoard(p) {
         else if ('mode' in t.dataset) filt.hide = !!t.dataset.mode;
         else if ('bg' in t.dataset) tog(filt.bg, t.dataset.bg);
         else if (t.dataset.col) tog(filt.cols[t.dataset.col] ||= new Set(), t.dataset.v);
-        d.innerHTML = html(); redraw();
+        $('.filt', d).outerHTML = html(); redraw();
       };
     }
+    else if (act === 'msettings') { const go = a => () => $(`.toolbar [data-act="${a}"]`, main).click(); menu(b, [
+      ['view_column', '欄位設定', go('columns')], ['format_list_bulleted', '分鏡設定', go('settings')], null,
+      ['edit_square', '批次模式', go('batch')], ['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); redraw(); }],
+    ]); }
     else if (act === 'settings') settingsPop(p, redraw);
     else if (act === 'columns') columnsPop(p, redraw);
     else if (act === 'addcol') { p.columns.push({ key: 'x' + uid(), label: '自訂欄', type: 'text', visible: true, custom: true, width: 100, options: [] }); save(p); redraw(); }
@@ -538,7 +544,7 @@ function viewCards(p) {
     const c = e.target.closest('.card'), row = c && p.rows.find(r => r.id === c.dataset.id);
     if (act === 'play') slideshow(p, 0);
     else if (act === 'new') { const r = newRow(); p.rows.push(r); save(p); redraw(); edit(r); }
-    else if (act === 'edit') edit(row);
+    else if (act === 'edit' || (!act && row && isMob())) edit(row);
     else if (act === 'display') {
       const v = await formDialog('顯示設定', [
         { k: 'image', label: '圖片', type: 'select', options: slotOptions(p, ['image']) },

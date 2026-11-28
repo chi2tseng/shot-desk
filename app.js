@@ -368,14 +368,26 @@ const formDialog = (title, fields, values = {}, okLabel = '確定') => new Promi
   const d = dialog(`<form method="dialog"><h3>${esc(title)}</h3><div class="fgrid">${fields.map(f).join('')}</div><menu><button class="btn primary" value="ok">${esc(okLabel)}</button>${CANCEL}</menu></form>`);
   d.addEventListener('close', () => res(d.returnValue === 'ok' ? Object.fromEntries(new FormData($('form', d))) : null));
 });
+const isMob = () => matchMedia('(max-width: 760px)').matches;
+matchMedia('(max-width: 760px)').addEventListener('change', () => render());
 const popOut = e => { if (!e.target.closest('.pop')) closePop(); };
-function closePop() { $$('.pop').forEach(x => x.remove()); document.removeEventListener('pointerdown', popOut, true); }
+function closePop() { $$('.pop, .popmask').forEach(x => x.remove()); document.removeEventListener('pointerdown', popOut, true); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pop.ctx')) closePop(); });
 /* place: 'below'(預設) | 'above' | 'left' */
 function popover(anchor, html, place = 'below', cls = '') {
   closePop();
   const d = document.createElement('div');
   d.className = 'pop ' + cls; d.innerHTML = html;
+  if (isMob()) { // 手機:從底部滑出的面板,有把手、可下拉關閉;非選單類加「完成」
+    const mask = document.createElement('div'); mask.className = 'popmask'; document.body.append(mask);
+    d.insertAdjacentHTML('afterbegin', '<i class="grab"></i>');
+    if (!/menu|opts|ctx/.test(cls)) d.insertAdjacentHTML('beforeend', '<button class="btn sheetdone" type="button">完成</button>');
+    d.addEventListener('click', e => { if (e.target.closest('.sheetdone')) closePop(); });
+    let y0 = null;
+    d.addEventListener('touchstart', e => { y0 = d.scrollTop <= 0 && e.touches[0].clientY - d.getBoundingClientRect().top < 48 ? e.touches[0].clientY : null; }, { passive: true });
+    d.addEventListener('touchmove', e => { if (y0 != null) d.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
+    d.addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) closePop(); else d.style.transform = ''; });
+  }
   document.body.append(d);
   const r = anchor.getBoundingClientRect();
   let top = r.bottom + 6, left = r.left;
@@ -388,7 +400,7 @@ function popover(anchor, html, place = 'below', cls = '') {
 }
 /* 簡單選單:items = [[icon,label,fn] | null(分隔線)] */
 function menu(anchor, items, place) {
-  const d = popover(anchor, items.map((it, i) => it ? `<button class="item ${it[3] || ''}" data-i="${i}">${it[0] ? icon(it[0]) : ''}${esc(it[1])}</button>` : '<hr>').join(''), place);
+  const d = popover(anchor, items.map((it, i) => it ? `<button class="item ${it[3] || ''}" data-i="${i}">${it[0] ? icon(it[0]) : ''}${esc(it[1])}</button>` : '<hr>').join(''), place, 'menu');
   d.onclick = e => { const b = e.target.closest('.item'); if (!b || b.classList.contains('disabled')) return; closePop(); items[b.dataset.i][2](); };
   return d;
 }
@@ -426,8 +438,9 @@ function viewHome(trash) {
       <a class="btn lbl ${trash ? 'primary' : ''}" href="${trash ? '#/' : '#/trash'}">${icon(trash ? 'arrow_back' : 'delete')}${trash ? '返回' : '回收桶'}</a>
       <button class="btn lbl" data-act="import">${icon('upload')}匯入</button>
       ${cloudBtn()}
+      ${trash ? '' : `<button class="btn icon primary mob" data-act="new" title="建立新專案">${icon('add')}</button>`}
     </header>
-    <main><div class="toolbar"><h2>${trash ? '回收桶' : '我的專案'}</h2><span class="grow"></span>
+    <main class="t-home"><div class="toolbar"><h2>${trash ? '回收桶' : '我的專案'}</h2><span class="grow"></span>
       <label class="mute">排序</label><select class="field" id="sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
     <div class="grid">
       ${trash ? '' : `<div class="pcardh new" data-act="new"><div>${icon('add')} 建立新專案</div></div>`}
@@ -436,6 +449,7 @@ function viewHome(trash) {
         return `<div class="pcardh" data-id="${p.id}">
           <div class="thumb">${first ? `<img data-img="${first.c.image}">` : icon('movie')}</div>
           <div class="meta"><b>${p.mark ? `<i class="mark" style="background:${esc(p.mark)}"></i>` : ''}${esc(p.name)}</b><small>${shotsOf(p).length} 個鏡頭 · ${fmtDate(p.updatedAt)}</small></div>
+          <button class="sbtn mob" data-act="pmenu" title="更多">${icon('more_vert')}</button>
           <div class="acts">${trash
             ? `<button class="btn icon" data-act="restore" title="還原">${icon('restore_from_trash')}</button><button class="btn icon danger" data-act="purge" title="永久刪除">${icon('delete_forever')}</button>`
             : `<button class="btn icon" data-act="edit" title="編輯">${icon('edit')}</button><button class="btn icon" data-act="dup" title="建立副本">${icon('content_copy')}</button><button class="btn icon" data-act="trash" title="刪除">${icon('delete')}</button>`}</div>
@@ -468,6 +482,11 @@ function viewHome(trash) {
         } catch { confirmBox('無法匯入', '檔案格式不對'); }
       }, '.json');
     } else if (!p) { return; }
+    else if (act === 'pmenu') {
+      const card = e.target.closest('.pcardh'), go = a => () => $(`.acts [data-act="${a}"]`, card).click();
+      menu(e.target.closest('[data-act]'), trash ? [['restore_from_trash', '還原', go('restore')], ['delete_forever', '永久刪除', go('purge')]]
+        : [['edit', '編輯', go('edit')], ['content_copy', '建立副本', go('dup')], ['delete', '刪除', go('trash')]]);
+    }
     else if (act === 'edit') { const v = await projectForm('編輯專案', p, false); if (v && v.name.trim()) { p.name = v.name.trim(); p.mark = v.mark; await save(p); viewHome(trash); } }
     else if (act === 'dup') { const c = structuredClone(p); c.id = uid(); c.name += ' 副本'; c.createdAt = Date.now(); projects.push(c); await save(c); viewHome(trash); }
     else if (act === 'trash') { p.deleted = Date.now(); await save(p); viewHome(trash); }
@@ -482,7 +501,8 @@ function viewHome(trash) {
 }
 
 // ---------- project shell ----------
-const TABS = [['board', '分鏡製作'], ['cards', '故事板'], ['plan', '拍攝計畫'], ['call', '拍攝通告']];
+const TABS = [['board', '分鏡製作', 'view_agenda'], ['cards', '故事板', 'grid_view'], ['plan', '拍攝計畫', 'event_available'], ['call', '拍攝通告', 'article']];
+const mzoom = () => Math.min(1.4, Math.max(0.5, Number(localStorage.getItem('shotdesk.mzoom')) || 0.85));
 function saveTemplate(p) {
   ask('範本名稱', p.name + ' 範本').then(name => {
     if (!name) return;
@@ -497,11 +517,17 @@ function viewProject(p, tab) {
   app.innerHTML = `<header class="top noprint">
       <a class="btn icon ghost" href="#/" title="返回">${icon('arrow_back')}</a>
       <input class="name" value="${esc(p.name)}">
-      <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/p/${p.id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
+      <nav class="tabs">${TABS.map(([k, l, ic]) => `<a href="#/p/${p.id}/${k}" class="${k === tab ? 'on' : ''}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
       <span class="hright">${cloudBtn()}<button class="btn icon ghost" id="morebtn" title="更多">${icon('more_horiz')}</button>
       <a class="btn lbl" href="#/p/${p.id}/export">${icon('ios_share')}匯出</a></span>
-    </header><main></main>`;
+    </header><main class="t-${['cards', 'plan', 'call', 'export'].includes(tab) ? tab : 'board'}"></main>
+    <div class="mdock noprint"><div class="mtools"><button data-m="undo" title="復原">${icon('undo')}</button><button data-m="redo" title="重做">${icon('redo')}</button>${['cards', 'plan', 'call', 'export'].includes(tab) ? '' : `<button data-m="zout" title="縮小">${icon('zoom_out')}</button><button data-m="zin" title="放大">${icon('zoom_in')}</button>`}</div></div>`;
   main = $('main');
+  $('.mdock').onclick = e => {
+    const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
+    if (m === 'undo') undo(p); else if (m === 'redo') redo(p);
+    else { localStorage.setItem('shotdesk.mzoom', (mzoom() + (m === 'zin' ? 0.1 : -0.1)).toFixed(2)); const t = $('table.board'); if (t) t.style.zoom = mzoom(); }
+  };
   $('header .name').onchange = e => { p.name = e.target.value.trim() || p.name; save(p); };
   $('#morebtn').onclick = e => menu(e.currentTarget, [
     ['undo', '復原  Ctrl+Z', () => undo(p), hist.undo.length || pending ? '' : 'disabled'],

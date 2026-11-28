@@ -345,40 +345,119 @@ dialog .err { color: var(--danger); font-size: 13px; margin-top: 10px; }
 .kv > div:nth-child(odd) { background: #f5f6f8; color: #555; }
 .kv > .wide { grid-column: 2 / -1; }
 
-/* ===== 手機 ===== */
+/* ===== 手機(App 式操作:頂列 + 頁名列 + 底部分頁列 + 浮動鈕 + 底部面板) ===== */
+.mob, .mdock, .tabs a .ms { display: none; }
+@keyframes sheet { from { transform: translateY(100%); } }
+@keyframes fade { from { opacity: 0; } }
 @media (max-width: 760px) {
-  main { padding: 12px 12px 84px; }
-  header.top { gap: 6px; padding: 0 8px; }
-  header.top .brand { font-size: 15px; white-space: nowrap; }
-  header.top .name { flex: 1; min-width: 0; width: auto; }
-  header.top .hright { width: auto; gap: 2px; }
-  header.top .btn.lbl { width: 34px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
-  header.top .btn.lbl .ms { font-size: 20px; }
-  header.top.home { flex-wrap: wrap; height: auto; padding: 8px; }
-  header.top.home #q { order: 9; flex: 1 0 100%; }
-  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; margin: 0; gap: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
-  .tabs a { flex: 1; text-align: center; padding: 8px 0; font-size: 13px; white-space: nowrap; }
-  .toolbar { overflow-x: auto; scrollbar-width: none; margin-right: -12px; padding-right: 12px; }
-  .toolbar > * { flex: none; }
-  .toolbar h2 { font-size: 16px; white-space: nowrap; }
+  :root { --tabh: calc(58px + max(16px, env(safe-area-inset-bottom))); --toph: calc(50px + env(safe-area-inset-top)); }
+  .dsk { display: none !important; }
+  .mob { display: inline-flex; }
+  html, body { overscroll-behavior-y: none; }
+  body { -webkit-tap-highlight-color: transparent; }
+  main { padding: 10px 12px calc(var(--tabh) + 90px); }
+  main.t-home { padding-bottom: 40px; }
+  main.t-board { padding: 6px 0 0; }
   .field, dialog input, dialog select, dialog textarea, .board td textarea, .board td input { font-size: 16px; }
-  .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .pcardh.new { min-height: 120px; }
-  .tablewrap { max-height: calc(100dvh - 215px); width: auto; }
-  .board .s0 { left: auto; }
+
+  /* 頂列:返回、置中專案名、右側圖示 */
+  header.top { gap: 0; padding: env(safe-area-inset-top) 4px 0; height: var(--toph); border-bottom: 0; }
+  header.top .name { flex: 1; min-width: 0; width: auto; text-align: center; font-size: 16px; }
+  header.top .hright { width: auto; gap: 0; }
+  header.top .btn { border: 0; background: none; }
+  header.top .btn.icon, header.top .btn.lbl { width: 40px; height: 40px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+  header.top .btn .ms { font-size: 23px; }
+  header.top .btn.primary.mob { background: var(--accent); color: #fff; border-radius: 50%; width: 34px; height: 34px; margin: 0 6px 0 4px; }
+  header.top.home { flex-wrap: wrap; height: auto; padding: calc(6px + env(safe-area-inset-top)) 6px 8px 12px; }
+  header.top.home .brand { font-size: 17px; white-space: nowrap; }
+  header.top.home #q { order: 9; flex: 1 0 100%; margin: 6px 6px 0 0; background: var(--bg); border-color: transparent; height: 38px; }
+
+  /* 底部分頁列:圖示 + 文字,下方留出 Home 橫條的空間 */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; margin: 0; gap: 0; height: var(--tabh); padding: 7px 4px 0; align-items: flex-start; background: var(--panel); border-top: 1px solid var(--line); }
+  .tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 0; font-size: 11px; line-height: 1.2; color: #6b7280; background: none; border-radius: 0; white-space: nowrap; }
+  .tabs a .ms { display: block; font-size: 25px; }
+  .tabs a.on { background: none; color: var(--accent); }
+  .tabs a.on .ms { font-variation-settings: 'FILL' 1; }
+
+  /* 頁名列:左邊頁名,右邊圖示鈕 */
+  .toolbar { margin: 0 0 8px; gap: 0; min-height: 40px; }
+  main.t-board .toolbar { padding: 0 6px 0 14px; margin-bottom: 6px; }
+  .toolbar h2 { font-size: 17px; white-space: nowrap; margin-right: 6px; }
+  .toolbar .btn:not(.primary) { width: 40px; height: 40px; padding: 0; justify-content: center; font-size: 0; gap: 0; border: 0; background: none; flex: none; border-radius: 50%; }
+  .toolbar .btn:not(.primary) .ms { font-size: 23px; }
+  .toolbar .btn.filt-on { color: var(--accent); background: var(--accent-soft); }
+  .toolbar label.mute { display: none; }
+  .toolbar select.field { height: 34px; font-size: 14px; }
+
+  /* 主要動作:右下浮動鈕 */
+  .toolbar > .btn.primary, .toolbar > .split { position: fixed; right: 14px; bottom: calc(var(--tabh) + 14px); z-index: 24; box-shadow: 0 6px 20px rgba(67,83,255,.4); }
+  .toolbar > .btn.primary { width: 54px; height: 54px; border-radius: 50%; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+  .toolbar > .btn.primary .ms { font-size: 28px; }
+  .toolbar > .split { border-radius: 27px; overflow: hidden; }
+  .split .btn { height: 52px; border: 0; border-radius: 0 !important; font-size: 0; gap: 0; padding: 0; justify-content: center; }
+  .split .btn:first-child { width: 56px; }
+  .split .btn:first-child .ms { font-size: 27px; }
+  .split .btn:last-child { width: 36px; padding: 0; border-left: 1px solid rgba(255,255,255,.3); }
+  .split .btn:last-child .ms { transform: rotate(180deg); }
+
+  /* 左下浮動工具:復原、重做、縮放 */
+  .mdock { display: flex; position: fixed; left: 12px; bottom: calc(var(--tabh) + 18px); z-index: 23; }
+  .mtools { display: flex; background: var(--panel); border-radius: 22px; box-shadow: 0 4px 16px rgba(20,22,30,.16); padding: 2px 4px; }
+  .mtools button { width: 40px; height: 40px; border: 0; background: none; display: grid; place-items: center; color: #3a3f4b; border-radius: 50%; }
+  .mtools button:active { background: var(--bg); }
+  .mtools .ms { font-size: 22px; }
+  body:has(.selbar) .mdock, body:has(.selbar) .toolbar > .split, body:has(dialog[open]) .mdock { display: none; }
+
+  /* 分鏡表:滿版、可左右捲動,鏡號欄固定 */
+  .tablewrap { max-height: none; height: calc(100dvh - var(--toph) - 52px - var(--tabh)); width: auto; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+  .tablewrap::after { content: ''; display: block; height: 90px; }
+  .board .s0, .board colgroup col:first-child { display: none; }
   .board .s1 { left: 0; }
-  .hints { display: none; }
-  .foot { flex-wrap: wrap; }
-  .selbar { bottom: 70px; max-width: calc(100vw - 16px); overflow-x: auto; }
-  .pop { position: fixed !important; left: 0 !important; right: 0; top: auto !important; bottom: 0; border-radius: 16px 16px 0 0; max-height: 75dvh; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 40px rgba(20,22,30,.28); }
-  .pop .pad, .pop .setp { width: auto; }
-  .pop .item { padding: 12px; }
+  .foot, .hints { display: none; }
+  .selbar { left: 8px; right: 8px; transform: none; bottom: calc(var(--tabh) + 10px); max-width: none; overflow-x: auto; scrollbar-width: none; border-radius: 16px; padding: 6px; gap: 0; }
+  .selbar b { display: none; }
+  .selbar button { flex: 1 0 auto; flex-direction: column; justify-content: center; height: 50px; font-size: 11px; gap: 2px; padding: 0 6px; border-radius: 10px; }
+  .collist .col { padding: 11px 8px; font-size: 15px; gap: 12px; }
+  .collist .col .ms { font-size: 22px; }
+  .card .l2 .sbtn { display: none; }
+
+  /* 底部面板(選單、設定、篩選) */
+  .popmask { position: fixed; inset: 0; z-index: 190; background: rgba(20,22,30,.38); animation: fade .18s; }
+  .pop { position: fixed !important; left: 0 !important; right: 0; top: auto !important; bottom: 0; min-width: 0 !important; border-radius: 18px 18px 0 0; max-height: 82dvh; padding: 6px 12px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 40px rgba(20,22,30,.2); animation: sheet .24s cubic-bezier(.2,.8,.2,1); }
+  .pop .grab { display: block; width: 38px; height: 4px; border-radius: 2px; background: #d5d8df; margin: 4px auto 10px; }
+  .pop .item { padding: 14px 10px; font-size: 16px; gap: 14px; }
+  .pop .item .ms { font-size: 22px; color: #3a3f4b; }
+  .pop .sheetdone { width: 100%; height: 46px; justify-content: center; margin-top: 14px; background: var(--bg); border: 0; font-size: 15px; font-weight: 500; }
+  .pop .pad, .pop .setp, .filt { width: auto; }
+  .pop .swatches { grid-template-columns: repeat(auto-fill, 36px); gap: 10px; }
+  .pop .swatches button, .pop .swatches label { width: 36px; height: 36px; }
+  .fchips button { padding: 7px 14px; font-size: 14px; border-radius: 18px; }
+  .seg button { padding: 10px 4px; font-size: 14px; }
   .binput .field { width: auto; flex: 1; }
+  dialog { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 90dvh; border-radius: 18px 18px 0 0; padding: 20px 16px calc(18px + env(safe-area-inset-bottom)); animation: sheet .24s cubic-bezier(.2,.8,.2,1); }
+  dialog menu .btn { flex: 1; height: 46px; justify-content: center; font-size: 15px; }
   .fgrid { grid-template-columns: 1fr; }
-  dialog { padding: 18px; }
-  .card { width: calc(50% - 5px); }
+  .toast { top: calc(10px + env(safe-area-inset-top)); max-width: calc(100vw - 24px); }
+
+  /* 首頁:專案清單列 */
+  .t-home .grid { grid-template-columns: 1fr; gap: 0; background: var(--panel); border-radius: 14px; overflow: hidden; }
+  .pcardh { display: flex; align-items: center; gap: 12px; border: 0; border-radius: 0; padding: 10px 4px 10px 12px; border-bottom: 1px solid var(--line); }
+  .pcardh:last-child { border-bottom: 0; }
+  .pcardh .thumb { flex: 0 0 96px; border-radius: 8px; overflow: hidden; }
+  .pcardh .meta { flex: 1; min-width: 0; padding: 0; }
+  .pcardh .meta b { font-size: 15px; }
+  .pcardh .acts { display: none !important; }
+  .pcardh .mob { width: 40px; height: 40px; flex: none; }
+  .pcardh.new { display: none; }
+  .pcardh.new:only-child { display: grid; min-height: 120px; }
+
+  /* 故事板:兩欄卡片 */
+  .cards { gap: 8px; }
+  .card { width: calc(50% - 4px); padding: 6px; }
+
+  /* 拍攝計畫:左側切換計畫,右側鏡頭 */
   .plan { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; overflow: visible; }
-  .prail { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 64px; }
+  .prail { display: flex; flex-direction: column; gap: 6px; position: sticky; top: calc(var(--toph) + 8px); }
   .prail button { border: 1.5px solid transparent; background: var(--panel); border-radius: 10px; min-height: 58px; padding: 6px 4px; font-size: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; word-break: break-all; }
   .prail button small { color: var(--mute); }
   .prail button.on { border-color: var(--accent); color: var(--accent); font-weight: 500; }
@@ -388,12 +467,15 @@ dialog .err { color: var(--danger); font-size: 13px; margin-top: 10px; }
   .pshot { gap: 8px; }
   .pshot .mini { flex-basis: 92px; }
   .pshot .mv { display: inline-grid; flex: none; }
+
+  /* 拍攝通告、匯出、放映 */
   .wizard { padding: 4px 14px 20px; }
   .wizard section { grid-template-columns: 1fr; gap: 12px; padding: 18px 0; }
   .steps { gap: 4px; }
   .steps span { width: 10px; }
   .steps button { font-size: 12px; gap: 4px; padding: 0; }
-  .crew { grid-template-columns: 1fr 1.4fr 30px; }
+  .crew { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 30px; }
+  .crew > * { min-width: 0; }
   .export { display: block; }
   .export aside { position: static; margin-bottom: 14px; }
   .paper, .paper.landscape { zoom: .44; }
