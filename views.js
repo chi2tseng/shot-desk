@@ -171,6 +171,10 @@ function viewBoard(p) {
       } else if (e.target.classList.contains('chip') && row) {
         const tag = p.sceneTags.find(t => t.key === e.target.dataset.tag);
         dropdown(e.target, tag.options || [], v => { row.tags[tag.key] = v; save(p); });
+      } else if (e.target.matches('tr.shot > td')) {
+        // 點在儲存格的留白處也算點到欄位:整格都是點擊範圍
+        const f = e.target.querySelector(':scope > textarea, :scope > input');
+        if (f) { f.focus(); if (f.classList.contains('selinp')) f.click(); else f.setSelectionRange?.(f.value.length, f.value.length); }
       }
       return;
     }
