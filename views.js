@@ -7,6 +7,7 @@ const batch = { on: false, sel: new Set(), anchor: null };
 let armed = null; // 已點一次、等待上傳或貼上的畫面格 "rowId|key"
 const S0 = 90; // 排序欄寬
 
+const ROW_COLORS = ['', '#fde4e4', '#fdebd3', '#fdf6c8', '#e3f5df', '#dcf3f4', '#e1e9fd', '#ebe5fb', '#f9e2f0', '#e6e8ec'];
 function viewBoard(p) {
   const cols = p.columns.filter(c => c.visible);
   const nums = numbering(p), snos = sceneNos(p), s = p.settings;
@@ -50,7 +51,7 @@ function viewBoard(p) {
     if (hide) return '';
     zebra++;
     const sel = selected.has(r.id);
-    return `<tr data-id="${r.id}" class="shot ${zebra % 2 ? '' : 'odd'} ${sel ? 'sel' : ''}">
+    return `<tr data-id="${r.id}" class="shot ${zebra % 2 ? '' : 'odd'} ${sel ? 'sel' : ''} ${r.bg ? 'hasbg' : ''}" ${r.bg ? `style="--rowbg:${esc(r.bg)}"` : ''}>
       <td class="sticky s0">${batch.on ? '' : `<button class="ins top" data-act="insbefore" title="向前插入">${icon('add')}</button><button class="ins bot" data-act="insafter" title="向後插入">${icon('add')}</button>`}<span class="handle rnd" draggable="true" title="拖曳排序">${icon('menu')}</span><i class="rzh" title="拖曳調整列高,雙擊還原自動高度"></i></td>
       <td class="sticky s1 no">${batch.on ? '' : `<button class="selc ${sel ? 'on' : ''}" data-act="togglesel">${sel ? icon('check') : ''}</button>`}${s.customNo && !batch.on ? `<input type="text" data-no value="${esc(r.no)}" placeholder="${nums.get(r.id)}">` : nums.get(r.id)}</td>
       ${cols.map(c => cellHTML(c, r)).join('')}<td></td></tr>`;
@@ -79,7 +80,7 @@ function viewBoard(p) {
     <div class="foot"></div>
     ${batch.on ? `<div class="hints"><span><kbd>左鍵</kbd>單選儲存格</span><span><kbd>Ctrl</kbd><kbd>左鍵</kbd>多選 / 反選</span><span><kbd>Shift</kbd><kbd>左鍵</kbd>範圍選取</span><span><kbd>Esc</kbd>退出批次編輯</span></div>
       <div class="selbar"><b>已選中 ${batch.sel.size} 個儲存格</b><button data-act="binput">${icon('edit_note')}批次輸入</button><button data-act="bpaste">${icon('content_paste')}批次貼上</button><button data-act="bclear">${icon('delete')}清空內容</button><button data-act="bexit">${icon('block')}退出批次編輯</button></div>`
-    : selected.size ? `<div class="selbar"><b>已選中 ${selected.size} 個項目</b><button data-act="selins">${icon('playlist_add')}插入鏡頭</button><button data-act="selmove">${icon('low_priority')}移動鏡頭</button><button data-act="seldup">${icon('content_copy')}複製鏡頭</button><button data-act="seldel">${icon('delete')}刪除鏡頭</button><button data-act="selnone">${icon('block')}取消選擇</button></div>` : ''}`;
+    : selected.size ? `<div class="selbar"><b>已選中 ${selected.size} 個項目</b><button data-act="selins">${icon('playlist_add')}插入鏡頭</button><button data-act="selmove">${icon('low_priority')}移動鏡頭</button><button data-act="seldup">${icon('content_copy')}複製鏡頭</button><button data-act="selbg">${icon('format_color_fill')}底色</button><button data-act="seldel">${icon('delete')}刪除鏡頭</button><button data-act="selnone">${icon('block')}取消選擇</button></div>` : ''}`;
   hydrate(main);
   const wrap = $('.tablewrap', main);
   wrap.scrollLeft = keep[0]; wrap.scrollTop = keep[1];
@@ -198,6 +199,13 @@ function viewBoard(p) {
       ['delete', '刪除場', async () => { if (await confirmBox('刪除場', '確定要刪除這個場嗎?場內的鏡頭會保留', '徹底刪除', true)) { p.rows.splice(p.rows.indexOf(row), 1); save(p); redraw(); } }],
     ]);
     else if (act === 'selnone') { selected.clear(); redraw(); }
+    else if (act === 'selbg') {
+      const d = popover(b, `<div class="swatches">${ROW_COLORS.map(c => `<button data-c="${c}" style="background:${c || '#fff'}" title="${c || '預設'}">${c ? '' : icon('format_color_reset')}</button>`).join('')}
+        <label title="自訂顏色">${icon('colorize')}<input type="color" value="#fff3c4"></label></div>`, 'above');
+      const apply = c => { closePop(); p.rows.forEach(r => { if (selected.has(r.id)) { if (c) r.bg = c; else delete r.bg; } }); save(p); redraw(); };
+      d.onclick = ev => { const x = ev.target.closest('[data-c]'); if (x) apply(x.dataset.c); };
+      $('input', d).onchange = ev => apply(ev.target.value);
+    }
     else if (act === 'seldel') { p.rows = p.rows.filter(r => !selected.has(r.id)); selected.clear(); save(p); redraw(); }
     else if (act === 'seldup') { p.rows = p.rows.flatMap(r => selected.has(r.id) ? [r, { ...structuredClone(r), id: uid() }] : [r]); save(p); redraw(); }
     else if (act === 'selins') menu(b, [
