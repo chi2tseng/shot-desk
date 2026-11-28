@@ -349,6 +349,8 @@ async function handle(m) {
 export async function handleHttp(method, urlPath, headers, bodyText) {
   const key = process.env.SHOTDESK_KEY;
   const json = (status, obj) => ({ status, headers: { 'content-type': 'application/json' }, body: obj === undefined ? '' : JSON.stringify(obj) });
+  // 對外監聽時一定要有存取金鑰,避免任何人都能改資料
+  if (!key && (process.env.HOST || '127.0.0.1') !== '127.0.0.1') return json(503, { error: 'SHOTDESK_KEY 未設定,MCP 已停用' });
   if (key && headers.authorization !== `Bearer ${key}` && urlPath.split('?')[0].split('/').filter(Boolean).at(-1) !== key) return json(401, { error: 'unauthorized' });
   if (method !== 'POST') return json(405, { error: 'POST only' });
   let msg; try { msg = JSON.parse(bodyText); } catch { return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }

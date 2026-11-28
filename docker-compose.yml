@@ -1,21 +1,18 @@
-# 在 Synology NAS(Container Manager)或任何有 Docker 的機器上跑 ShotDesk:網站 + MCP 同一個埠。
-# 同資料夾放一個 .env 檔(不要上傳到 git):
-#   SHOTDESK_REPO=你的帳號/shotdesk-data
-#   SHOTDESK_TOKEN=<GitHub fine-grained token,只給資料 repo 的 Contents 讀寫>
-#   SHOTDESK_KEY=<自己想一組長密碼,agent 連線時要帶>
+# 在 Synology NAS(Container Manager → 專案)或任何有 Docker 的機器上跑 ShotDesk:網站 + MCP 同一個埠。
+# 容器啟動時會從 GitHub 抓最新程式,所以只需要這一個檔;重新啟動容器即可更新。
+# 把下面三個值換成自己的:
+#   SHOTDESK_REPO   你的帳號/shotdesk-data
+#   SHOTDESK_TOKEN  GitHub fine-grained token,只給資料 repo 的 Contents 讀寫
+#   SHOTDESK_KEY    自己想一組長密碼;沒設的話 MCP 會停用(網站仍可用)
 services:
   shotdesk:
     image: node:22-alpine
-    working_dir: /app
-    volumes:
-      - ./:/app:ro
-    command: node mcp/server.mjs --http 8787
+    command: sh -c "mkdir -p /app && wget -qO- https://github.com/chi2tseng/shot-desk/archive/refs/heads/main.tar.gz | tar xz -C /app --strip-components=1 && node /app/mcp/server.mjs --http 8787"
     environment:
       HOST: 0.0.0.0
-      SHOTDESK_REPO: ${SHOTDESK_REPO}
-      SHOTDESK_TOKEN: ${SHOTDESK_TOKEN}
-      SHOTDESK_KEY: ${SHOTDESK_KEY}
-      SHOTDESK_SITE: ${SHOTDESK_SITE:-}
+      SHOTDESK_REPO: chi2tseng/shotdesk-data
+      SHOTDESK_TOKEN: ""
+      SHOTDESK_KEY: ""
     ports:
       - "8787:8787"
     restart: unless-stopped
