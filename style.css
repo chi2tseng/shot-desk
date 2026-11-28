@@ -168,6 +168,16 @@ kbd { background: #e9ebef; border-radius: 4px; padding: 1px 6px; margin-right: 4
 .pop.ctx { min-width: 200px; }
 .pop.ctx .item .ms { font-size: 18px; color: #5d6370; }
 .pop.opts { max-height: 300px; }
+.btn.filt-on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.filt { padding: 4px 6px 8px; width: 276px; }
+.filt .pophead { padding: 2px 0 8px; }
+.filt label { display: block; font-size: 12px; font-weight: 500; color: var(--mute); margin: 14px 0 6px; }
+.filt .swatches { padding: 0; }
+.filt .swatches button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.filt .swatches .ms { color: var(--accent); }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchips button { border: 1px solid transparent; background: var(--bg); border-radius: 14px; padding: 4px 11px; font-size: 12px; }
+.fchips button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .pop.opts .item { border-bottom: 1px solid #f0f1f4; border-radius: 0; }
 .pop.onshow { z-index: 400; }
 .pop hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }

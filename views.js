@@ -8,10 +8,20 @@ let armed = null; // 已點一次、等待上傳或貼上的畫面格 "rowId|key
 const S0 = 90; // 排序欄寬
 
 const ROW_COLORS = ['', '#fde4e4', '#fdebd3', '#fdf6c8', '#e3f5df', '#dcf3f4', '#e1e9fd', '#ebe5fb', '#f9e2f0', '#e6e8ec'];
+// 篩選(只影響畫面,不存檔):同一組內任一符合,不同組之間都要符合;hide = 改成隱藏符合的
+const filt = { pid: null, hide: false, bg: new Set(), cols: {} };
+const filtCount = () => filt.bg.size + Object.values(filt.cols).reduce((a, x) => a + x.size, 0);
+const filtPass = r => {
+  if (r.kind === 'scene' || !filtCount()) return true;
+  const m = (!filt.bg.size || filt.bg.has(r.bg || '')) && Object.entries(filt.cols).every(([k, x]) => !x.size || x.has(r.c[k] || ''));
+  return filt.hide ? !m : m;
+};
 function viewBoard(p) {
+  if (filt.pid !== p.id) { filt.pid = p.id; filt.hide = false; filt.bg.clear(); filt.cols = {}; }
   const cols = p.columns.filter(c => c.visible);
   const nums = numbering(p), snos = sceneNos(p), s = p.settings;
-  [...selected].forEach(id => p.rows.some(r => r.id === id) || selected.delete(id));
+  [...selected].forEach(id => p.rows.some(r => r.id === id && filtPass(r)) || selected.delete(id));
+  const shown = () => shotsOf(p).filter(filtPass);
   const old = $('.tablewrap', main), keep = old ? [old.scrollLeft, old.scrollTop] : [0, 0];
   const total = S0 + s.noWidth + cols.reduce((a, c) => a + c.width, 0) + 60;
   const redraw = () => viewBoard(p);
@@ -48,7 +58,7 @@ function viewBoard(p) {
         ${batch.on ? '' : `<button class="sbtn" data-act="sceneadd" title="在此場新增鏡頭">${icon('add')}</button><button class="sbtn" data-act="scenemenu">${icon('more_horiz')}</button>`}
       </div></td></tr>`;
     }
-    if (hide) return '';
+    if (hide || !filtPass(r)) return '';
     zebra++;
     const sel = selected.has(r.id);
     return `<tr data-id="${r.id}" class="shot ${zebra % 2 ? '' : 'odd'} ${sel ? 'sel' : ''} ${r.bg ? 'hasbg' : ''}" ${r.bg ? `style="--rowbg:${esc(r.bg)}"` : ''}>
@@ -57,11 +67,12 @@ function viewBoard(p) {
       ${cols.map(c => cellHTML(c, r)).join('')}<td></td></tr>`;
   }).join('');
 
-  const allSel = shotsOf(p).length && shotsOf(p).every(r => selected.has(r.id));
+  const allSel = shown().length && shown().every(r => selected.has(r.id));
   main.innerHTML = `
     <div class="toolbar">${batch.on ? '<h2>批次編輯模式</h2>' : `<h2>製作分鏡</h2>
       <div class="split"><button class="btn primary" data-act="add">${icon('add')}新建</button><button class="btn primary" data-act="addmenu">${icon('expand_more')}</button></div>
       <span class="grow"></span>
+      <button class="btn ${filtCount() ? 'filt-on' : ''}" data-act="filter">${icon('filter_list')}篩選${filtCount() ? ` ${filtCount()}` : ''}</button>
       <button class="btn" data-act="batch">${icon('edit_square')}批次模式</button>
       <button class="btn" data-act="selmenu">${icon('select')}選擇${icon('arrow_drop_down')}</button>
       <button class="btn" data-act="settings">${icon('format_list_bulleted')}分鏡設定${icon('arrow_drop_down')}</button>
@@ -84,7 +95,7 @@ function viewBoard(p) {
   hydrate(main);
   const wrap = $('.tablewrap', main);
   wrap.scrollLeft = keep[0]; wrap.scrollTop = keep[1];
-  const foot = () => { $('.foot', main).innerHTML = `<span>鏡頭總數 <b>${shotsOf(p).length}</b></span><span>總時長 <b>${fmtDur(totalDur(p.rows))}</b></span>`; };
+  const foot = () => { $('.foot', main).innerHTML = `${filtCount() ? `<span>篩選後顯示 <b>${shown().length}</b></span>` : ''}<span>鏡頭總數 <b>${shotsOf(p).length}</b></span><span>總時長 <b>${fmtDur(totalDur(p.rows))}</b></span>`; };
   foot();
 
   const addShots = (n, at = p.rows.length) => { p.rows.splice(at, 0, ...Array.from({ length: n }, () => newRow())); save(p); redraw(); };
@@ -171,7 +182,27 @@ function viewBoard(p) {
       ['add_box', '建立場', () => { p.rows.push(newRow('scene')); save(p); redraw(); }],
     ]);
     else if (act === 'batch') { batch.on = true; batch.sel.clear(); batch.anchor = null; selected.clear(); armed = null; redraw(); toast('已進入批次編輯模式,快捷鍵說明在左下角'); }
-    else if (act === 'selmenu') menu(b, [['select', '選中空鏡頭', () => { p.rows.filter(isEmptyShot).forEach(r => selected.add(r.id)); redraw(); }]]);
+    else if (act === 'selmenu') menu(b, [['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); redraw(); }]]);
+    else if (act === 'filter') {
+      const shots = shotsOf(p), uniq = a => [...new Set(a)];
+      const bgs = uniq(shots.map(r => r.bg || '')).sort();
+      const groups = cols.filter(c => c.type === 'select').map(c => [c, uniq(shots.map(r => r.c[c.key] || ''))]).filter(([, v]) => v.some(Boolean))
+        .map(([c, v]) => [c, [...(c.options || []).filter(o => v.includes(o)), ...v.filter(o => o && !(c.options || []).includes(o)), ...(v.includes('') ? [''] : [])]]);
+      const html = () => `<div class="filt"><div class="pophead"><b>篩選</b><button class="btn sm" data-clear ${filtCount() ? '' : 'disabled'}>清除</button></div>
+        <div class="seg"><button data-mode="" class="${filt.hide ? '' : 'on'}">只顯示勾選的</button><button data-mode="1" class="${filt.hide ? 'on' : ''}">隱藏勾選的</button></div>
+        <label>底色</label><div class="swatches">${bgs.map(c => `<button data-bg="${esc(c)}" class="${filt.bg.has(c) ? 'on' : ''}" style="background:${esc(c) || '#fff'}" title="${c ? esc(c) : '無底色'}">${filt.bg.has(c) ? icon('check') : c ? '' : icon('format_color_reset')}</button>`).join('')}</div>
+        ${groups.map(([c, v]) => `<label>${esc(c.label)}</label><div class="fchips">${v.map(o => `<button data-col="${c.key}" data-v="${esc(o)}" class="${filt.cols[c.key]?.has(o) ? 'on' : ''}">${o ? esc(o) : '未填'}</button>`).join('')}</div>`).join('')}</div>`;
+      const d = popover(b, html());
+      const tog = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
+      d.onclick = ev => {
+        const t = ev.target.closest('button'); if (!t) return;
+        if ('clear' in t.dataset) { filt.bg.clear(); filt.cols = {}; }
+        else if ('mode' in t.dataset) filt.hide = !!t.dataset.mode;
+        else if ('bg' in t.dataset) tog(filt.bg, t.dataset.bg);
+        else if (t.dataset.col) tog(filt.cols[t.dataset.col] ||= new Set(), t.dataset.v);
+        d.innerHTML = html(); redraw();
+      };
+    }
     else if (act === 'settings') settingsPop(p, redraw);
     else if (act === 'columns') columnsPop(p, redraw);
     else if (act === 'addcol') { p.columns.push({ key: 'x' + uid(), label: '自訂欄', type: 'text', visible: true, custom: true, width: 100, options: [] }); save(p); redraw(); }
@@ -189,7 +220,7 @@ function viewBoard(p) {
     else if (act === 'insbefore') addShots(1, p.rows.indexOf(row));
     else if (act === 'insafter') addShots(1, p.rows.indexOf(row) + 1);
     else if (act === 'togglesel') { selected.has(row.id) ? selected.delete(row.id) : selected.add(row.id); redraw(); }
-    else if (act === 'selall') { const all = shotsOf(p); all.every(r => selected.has(r.id)) ? selected.clear() : all.forEach(r => selected.add(r.id)); redraw(); }
+    else if (act === 'selall') { const all = shown(); all.every(r => selected.has(r.id)) ? selected.clear() : all.forEach(r => selected.add(r.id)); redraw(); }
     else if (act === 'imgpick') pickFiles(false, f => f[0] && setImg(row, frame.dataset.key, f[0]));
     else if (act === 'imgdel') { row.c[frame.dataset.key] = ''; save(p); redraw(); }
     else if (act === 'collapse') { row.collapsed = !row.collapsed; save(p); redraw(); }
