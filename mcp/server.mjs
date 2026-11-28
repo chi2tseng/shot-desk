@@ -4,12 +4,13 @@
      SHOTDESK_REPO   owner/repo(必填,例 me/shotdesk-data)
      SHOTDESK_TOKEN  GitHub token(選填;沒給就用本機 git 已存的 GitHub 登入)
      SHOTDESK_SITE   網站網址(選填,用來回傳可點的專案連結)
-   存在本機 / NAS 而不是 GitHub(網址模式用):
-     SHOTDESK_DATA     資料夾路徑;設了就不用 GitHub,專案與圖片存成檔案
-     GOOGLE_CLIENT_ID  Google OAuth 用戶端 ID(網頁用 Google 登入)
-     SHOTDESK_USERS    允許登入的 Google 信箱,逗號分隔 */
+   自架(存在本機 / NAS 而不是 GitHub,網址模式用):
+     SHOTDESK_DATA     資料夾路徑;設了就不用 GitHub。每個帳號一個資料夾 users/<id>/
+     GOOGLE_CLIENT_ID  Google OAuth 用戶端 ID(選填;設了網頁就多一顆 Google 登入)
+     SHOTDESK_SIGNUP   設成 off 就關閉註冊(已有的帳號照常登入) */
 import { readFileSync, statSync, existsSync, readdirSync, mkdirSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual, scryptSync } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +26,11 @@ const SITE = (process.env.SHOTDESK_SITE || '').replace(/\/$/, '');
 // ---------- 檔案儲存(SHOTDESK_DATA):回應格式比照 GitHub Contents API,網頁與工具共用同一套邏輯 ----------
 const DATA = process.env.SHOTDESK_DATA;
 const sha1 = b => createHash('sha1').update(b).digest('hex');
-function fsApi(p, { method = 'GET', body } = {}) {
+function fsApi(base, p, { method = 'GET', body } = {}) {
   const j = (status, o = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   const m = /^contents\/(projects|images)(?:\/([\w-]+\.(?:json|jpg)))?$/.exec(p);
   if (!m) return j(404, { message: 'not found' });
-  const dir = path.join(DATA, m[1]);
+  const dir = path.join(base, m[1]);
   if (!m[2]) {
     if (method !== 'GET') return j(405);
     if (!existsSync(dir)) return j(404, { message: 'empty' });
@@ -54,9 +55,28 @@ function fsApi(p, { method = 'GET', body } = {}) {
   return j(405);
 }
 
-// ---------- 登入(Google)----------
+// ---------- 帳號(自架模式):帳號密碼註冊,或 Google 登入;每個帳號各自一份資料與一組 agent 金鑰 ----------
 const GCID = process.env.GOOGLE_CLIENT_ID || '';
-const USERS = (process.env.SHOTDESK_USERS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+const SIGNUP = (process.env.SHOTDESK_SIGNUP || 'on').toLowerCase() !== 'off';
+const MAX_USERS = 200;
+const als = new AsyncLocalStorage();                 // 這個請求是哪個帳號
+const userDir = id => path.join(DATA, 'users', id);
+const usersFile = () => path.join(DATA, 'users.json');
+let users;
+function loadUsers() { return users ??= existsSync(usersFile()) ? JSON.parse(readFileSync(usersFile(), 'utf8')) : {}; }
+function saveUsers() {
+  mkdirSync(DATA, { recursive: true });
+  writeFileSync(usersFile() + '.tmp', JSON.stringify(users, null, 1), { mode: 0o600 }); renameSync(usersFile() + '.tmp', usersFile());
+}
+const findUser = fn => Object.values(loadUsers()).find(fn);
+function addUser(fields) {
+  const u = { id: randomBytes(6).toString('hex'), mcp: randomBytes(24).toString('base64url'), created: Date.now(), ...fields };
+  loadUsers()[u.id] = u; saveUsers();
+  return u;
+}
+const hashPw = (pw, salt) => scryptSync(pw, salt, 32);
+const fails = new Map();                              // 帳號 → 最近失敗時間,擋暴力猜密碼
+function tooMany(name) { const t = (fails.get(name) || []).filter(x => x > Date.now() - 6e5); fails.set(name, t); return t.length >= 8; }
 let secret;
 function getSecret() {
   if (secret) return secret;
@@ -65,8 +85,8 @@ function getSecret() {
   return secret = readFileSync(f, 'utf8');
 }
 const sign = s => createHmac('sha256', getSecret()).update(s).digest('base64url');
-function makeSession(email) {
-  const b = Buffer.from(JSON.stringify({ e: email, x: Date.now() + 30 * 864e5 })).toString('base64url');
+function makeSession(id) {
+  const b = Buffer.from(JSON.stringify({ u: id, x: Date.now() + 30 * 864e5 })).toString('base64url');
   return b + '.' + sign(b);
 }
 function checkSession(auth) {
@@ -74,25 +94,50 @@ function checkSession(auth) {
   if (!b || !s) return null;
   const a = Buffer.from(s), c = Buffer.from(sign(b));
   if (a.length !== c.length || !timingSafeEqual(a, c)) return null;
-  try { const o = JSON.parse(Buffer.from(b, 'base64url')); return o.x > Date.now() && USERS.includes(o.e) ? o.e : null; } catch { return null; }
+  try { const o = JSON.parse(Buffer.from(b, 'base64url')); return o.x > Date.now() && loadUsers()[o.u] ? o.u : null; } catch { return null; }
 }
 export async function handleApi(method, p, headers, bodyText) {
   const j = (status, o = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   if (!DATA) return j(404, { error: 'not found' });
-  if (p === '/api/config') return j(200, { google: GCID || null });
+  if (p === '/api/config') return j(200, { google: GCID || null, signup: SIGNUP });
   let body; try { body = bodyText ? JSON.parse(bodyText) : undefined; } catch { return j(400, { error: 'bad json' }); }
-  if (p === '/api/login' && method === 'POST') {
-    if (!GCID || !USERS.length) return j(503, { error: '伺服器尚未設定 GOOGLE_CLIENT_ID / SHOTDESK_USERS' });
-    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(body?.credential || ''));
-    const t = r.ok ? await r.json() : {};
-    const email = (t.email || '').toLowerCase();
-    if (t.aud !== GCID || String(t.email_verified) !== 'true' || !email) return j(401, { error: 'Google 登入驗證失敗' });
-    if (!USERS.includes(email)) return j(403, { error: `${email} 不在允許名單內` });
-    return j(200, { session: makeSession(email), email });
+  const signedIn = u => j(200, { session: makeSession(u.id), name: u.name, mcp: u.mcp });
+  if (p === '/api/register' && method === 'POST') {
+    if (!SIGNUP) return j(403, { error: '目前不開放註冊' });
+    const name = String(body?.user || '').trim().toLowerCase(), pw = String(body?.password || '');
+    if (!/^[a-z0-9._@-]{3,64}$/.test(name)) return j(400, { error: '帳號要 3–64 個字,只能用英數字和 . _ @ -' });
+    if (pw.length < 8 || pw.length > 200) return j(400, { error: '密碼至少 8 個字' });
+    if (findUser(u => u.name === name)) return j(409, { error: '這個帳號已經有人用了' });
+    if (Object.keys(loadUsers()).length >= MAX_USERS) return j(403, { error: '帳號數已達上限' });
+    const salt = randomBytes(16).toString('hex');
+    return signedIn(addUser({ name, salt, hash: hashPw(pw, salt).toString('hex') }));
   }
+  if (p === '/api/login' && method === 'POST') {
+    if (body?.credential) {
+      if (!GCID) return j(503, { error: '伺服器沒有設定 Google 登入' });
+      const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(body.credential));
+      const t = r.ok ? await r.json() : {};
+      if (t.aud !== GCID || String(t.email_verified) !== 'true' || !t.sub || !t.email) return j(401, { error: 'Google 登入驗證失敗' });
+      let u = findUser(x => x.google === t.sub);
+      if (!u) {
+        if (!SIGNUP) return j(403, { error: '目前不開放註冊' });
+        if (Object.keys(loadUsers()).length >= MAX_USERS) return j(403, { error: '帳號數已達上限' });
+        u = addUser({ name: t.email.toLowerCase(), google: t.sub });
+      }
+      return signedIn(u);
+    }
+    const name = String(body?.user || '').trim().toLowerCase(), pw = String(body?.password || '');
+    if (tooMany(name)) return j(429, { error: '嘗試太多次,請 10 分鐘後再試' });
+    const u = findUser(x => x.name === name && x.hash);
+    const good = u && timingSafeEqual(hashPw(pw, u.salt), Buffer.from(u.hash, 'hex'));
+    if (!good) { fails.get(name).push(Date.now()); return j(401, { error: '帳號或密碼不對' }); }
+    return signedIn(u);
+  }
+  const uid = checkSession(headers.authorization);
+  if (!uid) return j(401, { error: 'unauthorized' });
+  if (p === '/api/me') { const u = loadUsers()[uid]; return j(200, { name: u.name, mcp: u.mcp }); }
   if (!p.startsWith('/api/contents/')) return j(404, { error: 'not found' });
-  if (!checkSession(headers.authorization)) return j(401, { error: 'unauthorized' });
-  return fsApi(p.slice(5), { method, body });
+  return fsApi(userDir(uid), p.slice(5), { method, body });
 }
 
 // ---------- GitHub ----------
@@ -109,7 +154,9 @@ function getToken() {
 }
 async function gh(p, { method = 'GET', body, raw = false, ok = [] } = {}) {
   if (DATA) {
-    const r = fsApi(p, { method, body });
+    const uid = als.getStore();
+    if (!uid) throw new Error('自架模式要從網址使用:/mcp/<你的金鑰>');
+    const r = fsApi(userDir(uid), p, { method, body });
     if (!r.ok && !ok.includes(r.status)) throw new Error(`儲存 ${method} ${p} → ${r.status}`);
     return r;
   }
@@ -432,13 +479,21 @@ async function handle(m) {
 export async function handleHttp(method, urlPath, headers, bodyText) {
   const key = process.env.SHOTDESK_KEY;
   const json = (status, obj) => ({ status, headers: { 'content-type': 'application/json' }, body: obj === undefined ? '' : JSON.stringify(obj) });
+  const run = async () => {
+    if (method !== 'POST') return json(405, { error: 'POST only' });
+    let msg; try { msg = JSON.parse(bodyText); } catch { return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+    const out = Array.isArray(msg) ? (await Promise.all(msg.map(handle))).filter(Boolean) : await handle(msg);
+    return out == null || (Array.isArray(out) && !out.length) ? json(202) : json(200, out);
+  };
+  if (DATA) {  // 自架模式:金鑰是每個帳號自己的,決定讀寫誰的資料
+    const k = (headers.authorization || '').replace(/^Bearer /, '') || urlPath.split('?')[0].split('/').filter(Boolean).at(-1);
+    const u = k && k !== 'mcp' && findUser(x => x.mcp === k);
+    return u ? als.run(u.id, run) : json(401, { error: 'unauthorized' });
+  }
   // 對外監聽時一定要有存取金鑰,避免任何人都能改資料
   if (!key && (process.env.HOST || '127.0.0.1') !== '127.0.0.1') return json(503, { error: 'SHOTDESK_KEY 未設定,MCP 已停用' });
   if (key && headers.authorization !== `Bearer ${key}` && urlPath.split('?')[0].split('/').filter(Boolean).at(-1) !== key) return json(401, { error: 'unauthorized' });
-  if (method !== 'POST') return json(405, { error: 'POST only' });
-  let msg; try { msg = JSON.parse(bodyText); } catch { return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
-  const out = Array.isArray(msg) ? (await Promise.all(msg.map(handle))).filter(Boolean) : await handle(msg);
-  return out == null || (Array.isArray(out) && !out.length) ? json(202) : json(200, out);
+  return run();
 }
 
 const httpAt = process.argv.indexOf('--http');

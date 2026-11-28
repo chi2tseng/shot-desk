@@ -224,45 +224,80 @@ async function sync() {
   if (cloud.again) { cloud.again = false; scheduleSync(1000); }
 }
 
-// 網站由 ShotDesk server(NAS)提供時:用 Google 登入,資料存在 server 上
-let nasGoogle = null;
+// 網站由 ShotDesk server(自架 / NAS)提供時:註冊或登入帳號,資料存在 server 上,每個帳號各自一份
+let nasCfg = null;
 fetch('api/config').then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
-  nasGoogle = j && j.google || null;
-  if (nasGoogle && !cloud.cfg) cloudDialog();
+  nasCfg = j && 'signup' in j ? j : null;
+  if (nasCfg && !cloud.cfg) cloudDialog();
 });
 const loadGsi = () => window.google?.accounts ? Promise.resolve() : new Promise((res, rej) => {
   const s = document.createElement('script');
   s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('無法載入 Google 登入'));
   document.head.append(s);
 });
-function nasDialog() {
+async function nasAuth(path, body) {
+  const r = await fetch('api/' + path, { method: 'POST', body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || '登入失敗');
+  cloud.cfg = { nas: true, session: j.session, name: j.name, mcp: j.mcp };
+  localStorage.setItem('shotdesk.cloud', JSON.stringify(cloud.cfg));
+  setCloud('idle'); sync();
+}
+async function nasLogout() {
+  await sync();
+  if (cloud.state === 'error' && !confirm('還有變更沒同步上去,登出後會消失。仍要登出?')) return;
+  ['shotdesk.cloud', 'shotdesk.tombs', 'shotdesk.lastSync'].forEach(k => localStorage.removeItem(k));
+  // 這台裝置上的專案是這個帳號的,登出時清掉,下一個登入的人才不會看到
+  await new Promise(res => {
+    const r = indexedDB.open('shotdesk');
+    r.onsuccess = () => { const t = r.result.transaction(['projects', 'images', 'meta'], 'readwrite'); ['projects', 'images', 'meta'].forEach(s => t.objectStore(s).clear()); t.oncomplete = t.onerror = res; };
+    r.onerror = res;
+  });
+  location.hash = '#/'; location.reload();
+}
+function nasDialog(user = '') {
   const c = cloud.cfg?.nas ? cloud.cfg : null;
-  const last = Number(localStorage.getItem('shotdesk.lastSync'));
+  if (c) {
+    const last = Number(localStorage.getItem('shotdesk.lastSync'));
+    const d = dialog(`<form method="dialog">
+      <h3>帳號</h3>
+      <div class="hint">已登入 ${esc(c.name)}。${last ? '上次同步 ' + fmtDate(last) : ''}</div>
+      <label>給 agent 用的網址(MCP)</label><input class="field" readonly value="${esc(location.origin + '/mcp/' + c.mcp)}" onclick="this.select()">
+      <div class="hint">這個網址等同密碼,不要公開。</div>
+      <div class="err">${esc(cloud.error)}</div>
+      <menu>
+        <button class="btn danger" type="button" onclick="this.closest('dialog').close('off')">登出</button>
+        <span class="grow"></span>${CANCEL.replace('取消', '關閉')}
+      </menu></form>`);
+    d.addEventListener('close', () => { if (d.returnValue === 'off') nasLogout(); });
+    return;
+  }
   const d = dialog(`<form method="dialog">
-    <h3>雲端儲存</h3>
-    ${c ? `<div class="hint">已登入 ${esc(c.email)}。${last ? '上次同步 ' + fmtDate(last) : ''}</div>`
-        : `<div class="hint">用 Google 帳號登入,專案存在 NAS。</div><div id="gbtn" style="margin:14px 0;min-height:44px"></div>`}
+    <h3>登入</h3>
+    <label>帳號</label><input class="field" name="user" value="${esc(user)}" autocomplete="username" autocapitalize="off">
+    <label>密碼</label><input class="field" name="password" type="password" autocomplete="current-password">
+    <div class="hint">登入後專案存在雲端,換裝置也能取用。${nasCfg.signup ? '沒有帳號就填好帳號密碼按「註冊」。' : ''}</div>
+    ${nasCfg.google ? '<div id="gbtn" style="margin-top:14px;min-height:44px"></div>' : ''}
     <div class="err">${esc(cloud.error)}</div>
     <menu>
-      ${c ? `<button class="btn danger" type="button" onclick="this.closest('dialog').close('off')">登出</button>` : ''}
-      <span class="grow"></span>${CANCEL}
+      ${CANCEL}<span class="grow"></span>
+      ${nasCfg.signup ? `<button class="btn" type="button" onclick="this.closest('dialog').close('register')">註冊</button>` : ''}
+      <button class="btn primary" value="login">登入</button>
     </menu></form>`);
-  d.addEventListener('close', () => {
-    if (d.returnValue === 'off') { localStorage.removeItem('shotdesk.cloud'); cloud.cfg = null; setCloud('off'); }
+  d.addEventListener('close', async () => {
+    if (d.returnValue !== 'login' && d.returnValue !== 'register') { if (cloud.state === 'error' && !cloud.cfg) setCloud('off'); return; }
+    const f = new FormData($('form', d));
+    const body = { user: f.get('user').trim(), password: f.get('password') };
+    try { await nasAuth(d.returnValue, body); toast(d.returnValue === 'register' ? '註冊完成,已登入' : '已登入'); }
+    catch (e) { setCloud('error', e.message); nasDialog(body.user); }
   });
-  if (c) return;
+  if (!nasCfg.google) return;
   loadGsi().then(() => {
     google.accounts.id.initialize({
-      client_id: nasGoogle,
+      client_id: nasCfg.google,
       callback: async ({ credential }) => {
-        try {
-          const r = await fetch('api/login', { method: 'POST', body: JSON.stringify({ credential }) });
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error || '登入失敗');
-          cloud.cfg = { nas: true, session: j.session, email: j.email };
-          localStorage.setItem('shotdesk.cloud', JSON.stringify(cloud.cfg));
-          d.close(); sync();
-        } catch (e) { $('.err', d).textContent = e.message; }
+        try { await nasAuth('login', { credential }); d.close(''); toast('已登入'); }
+        catch (e) { $('.err', d).textContent = e.message; }
       },
     });
     google.accounts.id.renderButton($('#gbtn', d), { theme: 'outline', size: 'large', locale: 'zh-TW' });
@@ -270,7 +305,7 @@ function nasDialog() {
 }
 
 function cloudDialog() {
-  if (nasGoogle) return nasDialog();
+  if (nasCfg) return nasDialog();
   const c = cloud.cfg || { owner: '', repo: 'shotdesk-data', token: '' };
   const last = Number(localStorage.getItem('shotdesk.lastSync'));
   const d = dialog(`<form method="dialog">
