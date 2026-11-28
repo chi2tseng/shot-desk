@@ -23,3 +23,23 @@ token 只存在該瀏覽器的 localStorage。換裝置時再填一次,專案會
 ```
 py -m http.server 3480
 ```
+
+## 給 agent 用:MCP server
+
+`mcp/server.mjs` 讓 agent 不經瀏覽器直接讀寫雲端資料 repo(零相依,Node 18+)。
+13 個工具:list_projects、get_project、create_project、update_project、add_shots、update_shots、
+delete_shots、move_shots、edit_scenes、edit_columns、edit_plans、update_call_sheet、export_project。
+
+本機(stdio):
+
+```json
+{ "mcpServers": { "shotdesk": { "command": "node", "args": ["<路徑>/mcp/server.mjs"],
+  "env": { "SHOTDESK_REPO": "owner/shotdesk-data", "SHOTDESK_SITE": "https://owner.github.io/shot-desk" } } } }
+```
+
+沒設 `SHOTDESK_TOKEN` 時會用本機 git 已存的 GitHub 登入。
+
+網址(HTTP):`node mcp/server.mjs --http 8787`,端點 `/mcp`。對外開放時務必設 `SHOTDESK_TOKEN` 與 `SHOTDESK_KEY`
+(呼叫端帶 `Authorization: Bearer <key>`,或用 `/mcp/<key>`)。
+
+網頁每 30 秒自動拉取,agent 改的內容會自己出現。

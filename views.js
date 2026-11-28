@@ -722,5 +722,6 @@ function viewExport(p) {
   render();
   if (cloud.cfg) sync();
   window.addEventListener('focus', () => scheduleSync(500));
+  setInterval(() => { if (document.visibilityState === 'visible') scheduleSync(0); }, 30000); // 讓 agent 透過 MCP 改的內容自動出現
   window.addEventListener('beforeunload', () => { if (pending) save(pending); });
 })();
