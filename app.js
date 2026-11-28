@@ -419,11 +419,11 @@ const SORTS = { updated: ['最近更新', (a, b) => b.updatedAt - a.updatedAt], 
 function viewHome(trash) {
   const sortKey = localStorage.getItem('shotdesk.sort') || 'updated';
   const list = projects.filter(p => !!p.deleted === trash && p.name.toLowerCase().includes(homeQuery.toLowerCase())).sort(SORTS[sortKey][1]);
-  app.innerHTML = `<header class="top">
+  app.innerHTML = `<header class="top home">
       <a class="brand" href="#/"><i></i>ShotDesk 分鏡台</a><span class="grow"></span>
       <input class="field" id="q" placeholder="搜尋專案名稱" value="${esc(homeQuery)}">
-      <a class="btn ${trash ? 'primary' : ''}" href="${trash ? '#/' : '#/trash'}">${icon(trash ? 'arrow_back' : 'delete')}${trash ? '返回' : '回收桶'}</a>
-      <button class="btn" data-act="import">${icon('upload')}匯入</button>
+      <a class="btn lbl ${trash ? 'primary' : ''}" href="${trash ? '#/' : '#/trash'}">${icon(trash ? 'arrow_back' : 'delete')}${trash ? '返回' : '回收桶'}</a>
+      <button class="btn lbl" data-act="import">${icon('upload')}匯入</button>
       ${cloudBtn()}
     </header>
     <main><div class="toolbar"><h2>${trash ? '回收桶' : '我的專案'}</h2><span class="grow"></span>
@@ -498,7 +498,7 @@ function viewProject(p, tab) {
       <input class="name" value="${esc(p.name)}">
       <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/p/${p.id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
       <span class="hright">${cloudBtn()}<button class="btn icon ghost" id="morebtn" title="更多">${icon('more_horiz')}</button>
-      <a class="btn" href="#/p/${p.id}/export">${icon('ios_share')}匯出</a></span>
+      <a class="btn lbl" href="#/p/${p.id}/export">${icon('ios_share')}匯出</a></span>
     </header><main></main>`;
   main = $('main');
   $('header .name').onchange = e => { p.name = e.target.value.trim() || p.name; save(p); };

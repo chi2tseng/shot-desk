@@ -523,19 +523,24 @@ function slideshow(p, start) {
 // ====================== 拍攝計畫 ======================
 const PERIODS = ['', '白天', '夜晚', '日出', '清晨', '中午', '下午', '傍晚', '黃昏'];
 const INOUT = ['', '內景', '外景', '內外景'];
+let planSel = '';   // 手機版:目前顯示哪個計畫
 function viewPlan(p) {
   const nums = numbering(p), k = p.settings.planCard;
   const val = (r, key) => key && colOf(p, key) ? (r.c[key] ?? '') : '';
   const shot = r => `<div class="pshot ${r.done ? 'done' : ''}" draggable="true" data-id="${r.id}">
       <button class="selc ${r.done ? 'on' : ''}" data-act="done" title="已拍完">${r.done ? icon('check') : ''}</button>
       <div class="mini">${val(r, k.image) ? `<img data-img="${val(r, k.image)}">` : '未新增圖片'}</div>
-      <div class="t"><small>鏡頭 ${nums.get(r.id)}</small><b>${esc(val(r, k.main))}</b><div>${esc(val(r, k.sub))}</div></div></div>`;
+      <div class="t"><small>鏡頭 ${nums.get(r.id)}</small><b>${esc(val(r, k.main))}</b><div>${esc(val(r, k.sub))}</div></div>
+      <button class="sbtn mv" data-act="moveto" title="移至">${icon('drive_file_move')}</button></div>`;
   const valid = new Set(p.plans.map(x => x.id));
   const of = id => shotsOf(p).filter(r => (valid.has(r.plan) ? r.plan : '') === id);
-  const col = (id, head, rows, emptyMsg) => `<div class="pcol" data-plan="${id}">${head}${rows.map(shot).join('') || `<div class="none">${emptyMsg}</div>`}</div>`;
+  if (!valid.has(planSel)) planSel = '';
+  const col = (id, head, rows, emptyMsg) => `<div class="pcol ${id === planSel ? 'cur' : ''}" data-plan="${id}">${head}${rows.map(shot).join('') || `<div class="none">${emptyMsg}</div>`}</div>`;
   main.innerHTML = `<div class="toolbar"><h2>制定拍攝計畫</h2><button class="btn primary" data-act="newplan">${icon('add')}新建拍攝計畫</button><span class="grow"></span>
       <button class="btn" data-act="display">${icon('grid_view')}顯示設定</button></div>
     <div class="plan">
+      <div class="prail">${[{ id: '', name: '未規劃鏡頭' }, ...p.plans].map(pl => `<button class="${pl.id === planSel ? 'on' : ''}" data-act="rail" data-plan="${pl.id}">${esc(pl.name)}<small>${of(pl.id).length}</small></button>`).join('')}
+        <button class="add" data-act="newplan" title="新建拍攝計畫">${icon('add')}</button></div>
       ${col('', `<div class="ph"><b>未規劃鏡頭</b><span class="scount">${of('').length}</span></div>`, of(''), '所有鏡頭都已規劃')}
       ${p.plans.map(pl => { const rows = of(pl.id); const when = [pl.date, pl.time].filter(Boolean).join(' '); return col(pl.id, `<div class="ph"><b>${esc(pl.name)}</b><span class="scount">${rows.length}</span><span class="grow"></span>
           <button class="sbtn" data-act="editplan" title="編輯">${icon('edit')}</button><button class="sbtn" data-act="planmenu">${icon('more_horiz')}</button></div>
@@ -554,7 +559,12 @@ function viewPlan(p) {
   ], v, ok);
   main.onclick = async e => {
     const b = e.target.closest('[data-act]'), act = b?.dataset.act;
-    if (act === 'newplan') { const v = await planForm('新建拍攝計畫', {}, '建立'); if (v && v.name.trim()) { p.plans.push({ id: uid(), ...v }); save(p); redraw(); } }
+    if (act === 'newplan') { const v = await planForm('新建拍攝計畫', {}, '建立'); if (v && v.name.trim()) { const pl = { id: uid(), ...v }; p.plans.push(pl); planSel = pl.id; save(p); redraw(); } }
+    else if (act === 'rail') { planSel = b.dataset.plan; redraw(); }
+    else if (act === 'moveto') {
+      const r = p.rows.find(x => x.id === b.closest('.pshot').dataset.id);
+      menu(b, [{ id: '', name: '未規劃鏡頭' }, ...p.plans].filter(pl => pl.id !== (valid.has(r.plan) ? r.plan : '')).map(pl => ['', '移至 ' + pl.name, () => { r.plan = pl.id || null; save(p); redraw(); }]));
+    }
     else if (act === 'editplan') { const pl = planOf(b); const v = await planForm('編輯拍攝計畫', pl, '確認'); if (v && v.name.trim()) { Object.assign(pl, v); save(p); redraw(); } }
     else if (act === 'planmenu') { const pl = planOf(b); menu(b, [['delete', '刪除計畫', async () => {
       if (!await confirmBox('提示', '確定要刪除這個計畫嗎?計畫內的鏡頭會回到未規劃', '確認', true)) return;
