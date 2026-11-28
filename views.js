@@ -174,7 +174,11 @@ function viewBoard(p) {
       } else if (e.target.matches('tr.shot > td')) {
         // 點在儲存格的留白處也算點到欄位:整格都是點擊範圍
         const f = e.target.querySelector(':scope > textarea, :scope > input');
-        if (f) { f.focus(); if (f.classList.contains('selinp')) f.click(); else f.setSelectionRange?.(f.value.length, f.value.length); }
+        if (f) {
+          f.focus();
+          if (f.classList.contains('selinp')) f.click();
+          else if (f.tagName === 'TEXTAREA') { const at = e.clientY < f.getBoundingClientRect().top ? 0 : f.value.length; f.setSelectionRange(at, at); } // 點在文字上方 → 游標在開頭,下方 → 結尾
+        }
       }
       return;
     }

@@ -119,7 +119,7 @@ tr:hover .selc, th .selc { display: grid; }
 .board td ::placeholder { color: #c8ccd4; }
 .board td textarea:focus, .board td input:focus { outline: 0; }
 .board tr.shot td:has(> textarea, > input) { cursor: text; }
-.board tr.shot td:not(.no):has(> textarea:focus, > input:focus) { outline: 1.5px solid var(--accent); outline-offset: -2px; }
+.board tr.shot td:not(.no):has(> textarea:focus, > input:focus) { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
 .board.al-left td:not(.no):not(.s0), .board.al-lefttop td:not(.no):not(.s0) { text-align: left; }
 .board.al-lefttop td { vertical-align: top; }
 .board.fs-s td { font-size: 13px; } .board.fs-l td { font-size: 16px; }
