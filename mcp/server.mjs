@@ -502,8 +502,8 @@ if (httpAt > 0) {
   const port = Number(process.argv[httpAt + 1]) || 8787;
   // 同一個埠也提供網站本身(只給白名單內的靜態檔),方便整包放在 NAS 上
   const root = path.join(here, '..');
-  const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js' };
-  const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
+  const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js', '/logo.svg': 'logo.svg' };
+  const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml' };
   const host = process.env.HOST || '127.0.0.1';
   createServer(async (req, res) => {
     const p = req.url.split('?')[0];

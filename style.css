@@ -16,7 +16,7 @@ a { color: inherit; text-decoration: none; }
 /* header */
 header.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header.top .brand { font-weight: 500; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-header.top .brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: inline-block; }
+header.top .brand img { width: 24px; height: 24px; display: block; }
 header.top .name { border: 0; background: none; font-weight: 500; font-size: 15px; padding: 4px 6px; border-radius: 6px; width: 260px; }
 header.top .name:hover, header.top .name:focus { background: var(--bg); outline: 0; }
 header.top .hright { width: 300px; display: flex; justify-content: flex-end; align-items: center; gap: 6px; }

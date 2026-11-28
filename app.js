@@ -420,7 +420,7 @@ function viewHome(trash) {
   const sortKey = localStorage.getItem('shotdesk.sort') || 'updated';
   const list = projects.filter(p => !!p.deleted === trash && p.name.toLowerCase().includes(homeQuery.toLowerCase())).sort(SORTS[sortKey][1]);
   app.innerHTML = `<header class="top home">
-      <a class="brand" href="#/"><i></i>ShotDesk 分鏡台</a><span class="grow"></span>
+      <a class="brand" href="#/"><img src="logo.svg" alt="">ShotDesk 分鏡台</a><span class="grow"></span>
       <input class="field" id="q" placeholder="搜尋專案名稱" value="${esc(homeQuery)}">
       <a class="btn lbl ${trash ? 'primary' : ''}" href="${trash ? '#/' : '#/trash'}">${icon(trash ? 'arrow_back' : 'delete')}${trash ? '返回' : '回收桶'}</a>
       <button class="btn lbl" data-act="import">${icon('upload')}匯入</button>
