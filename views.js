@@ -51,7 +51,7 @@ function viewBoard(p) {
     zebra++;
     const sel = selected.has(r.id);
     return `<tr data-id="${r.id}" class="shot ${zebra % 2 ? '' : 'odd'} ${sel ? 'sel' : ''}">
-      <td class="sticky s0">${batch.on ? '' : `<button class="ins top" data-act="insbefore" title="向前插入">${icon('add')}</button><button class="ins bot" data-act="insafter" title="向後插入">${icon('add')}</button>`}<span class="handle rnd" draggable="true" title="拖曳排序">${icon('menu')}</span></td>
+      <td class="sticky s0">${batch.on ? '' : `<button class="ins top" data-act="insbefore" title="向前插入">${icon('add')}</button><button class="ins bot" data-act="insafter" title="向後插入">${icon('add')}</button>`}<span class="handle rnd" draggable="true" title="拖曳排序">${icon('menu')}</span><i class="rzh" title="拖曳調整列高,雙擊還原自動高度"></i></td>
       <td class="sticky s1 no">${batch.on ? '' : `<button class="selc ${sel ? 'on' : ''}" data-act="togglesel">${sel ? icon('check') : ''}</button>`}${s.customNo && !batch.on ? `<input type="text" data-no value="${esc(r.no)}" placeholder="${nums.get(r.id)}">` : nums.get(r.id)}</td>
       ${cols.map(c => cellHTML(c, r)).join('')}<td></td></tr>`;
   }).join('');
@@ -66,7 +66,7 @@ function viewBoard(p) {
       <button class="btn" data-act="settings">${icon('format_list_bulleted')}分鏡設定${icon('arrow_drop_down')}</button>
       <button class="btn" data-act="columns">${icon('settings')}欄位設定</button>`}
     </div>
-    <div class="tablewrap ${batch.on ? 'batchmode' : ''}"><table class="board fs-${s.font} al-${s.align}" style="width:${total}px;--ratio:${s.ratio};--fit:${s.fit};--s1:${S0}px">
+    <div class="tablewrap ${batch.on ? 'batchmode' : ''}"><table class="board fs-${s.font} al-${s.align} ${s.rowH ? 'hasrowh' : ''}" style="width:${total}px;--ratio:${s.ratio};--fit:${s.fit};--s1:${S0}px;${s.rowH ? `--rowh:${s.rowH}px` : ''}">
       <colgroup><col style="width:${S0}px"><col style="width:${s.noWidth}px">${cols.map(c => `<col style="width:${c.width}px">`).join('')}<col style="width:60px"></colgroup>
       <thead><tr>
         <th class="sticky s0">排序</th>
@@ -228,7 +228,25 @@ function viewBoard(p) {
   };
 
   // ---- 欄寬拖曳 ----
+  main.ondblclick = e => { if (e.target.closest('.rzh') && s.rowH) { delete s.rowH; save(p); redraw(); } };
   main.onpointerdown = e => {
+    const rzh = e.target.closest('.rzh');
+    if (rzh) {
+      e.preventDefault();
+      const table = $('table.board', main), startY = e.clientY, startH = rzh.closest('tr').offsetHeight;
+      let h = startH;
+      document.body.classList.add('resizing', 'ns');
+      table.classList.add('hasrowh');
+      const mv = ev => { h = Math.max(44, Math.round(startH + ev.clientY - startY)); table.style.setProperty('--rowh', h + 'px'); };
+      const up = () => {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+        document.body.classList.remove('resizing', 'ns');
+        if (h !== startH) { s.rowH = h; save(p); }
+        redraw();
+      };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+      return;
+    }
     const rz = e.target.closest('.rz'); if (!rz) return;
     e.preventDefault();
     const th = rz.closest('th'), table = $('table.board', main);

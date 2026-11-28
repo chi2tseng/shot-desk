@@ -85,6 +85,13 @@ table.board { border-collapse: separate; border-spacing: 0; table-layout: fixed;
 .board .s0 { left: 0; }
 .board .s1 { left: var(--s1); }
 .board tr:hover td.sticky { z-index: 4; }
+.board tr:hover td.s0 { z-index: 6; }
+.board tbody tr:first-child .ins.top { top: 4px; }
+.board .rzh { position: absolute; left: 0; right: 0; bottom: -3px; height: 7px; cursor: ns-resize; z-index: 5; }
+.board .rzh:hover { background: var(--accent); opacity: .5; }
+.board.hasrowh tr.shot td { height: var(--rowh); }
+.board.hasrowh .frame { height: calc(var(--rowh) - 12px); width: auto; max-width: 100%; margin: 0 auto; }
+body.resizing.ns { cursor: ns-resize; }
 .board .handle { cursor: grab; }
 .board .handle.rnd { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(20,22,30,.14); }
 .board .ins { position: absolute; right: -13px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 6px rgba(20,22,30,.22); display: none; place-items: center; padding: 0; z-index: 6; }
