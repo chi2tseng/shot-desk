@@ -165,6 +165,8 @@ kbd { background: #e9ebef; border-radius: 4px; padding: 1px 6px; margin-right: 4
 .pop .item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 6px; border: 0; background: none; width: 100%; text-align: left; white-space: pre; }
 .pop .item:hover, .pop .item.on { background: var(--bg); }
 .pop .item.disabled { opacity: .35; cursor: default; }
+.pop.ctx { min-width: 200px; }
+.pop.ctx .item .ms { font-size: 18px; color: #5d6370; }
 .pop.opts { max-height: 300px; }
 .pop.opts .item { border-bottom: 1px solid #f0f1f4; border-radius: 0; }
 .pop.onshow { z-index: 400; }

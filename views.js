@@ -164,7 +164,6 @@ function viewBoard(p) {
       return;
     }
     const act = b.dataset.act;
-    const selRows = () => p.rows.filter(r => selected.has(r.id));
     if (act === 'add') addShots(1);
     else if (act === 'addmenu') menu(b, [
       ['add_circle', '建立分鏡', () => addShots(1)], ['add_circle', '建立 5 個分鏡', () => addShots(5)], ['add_circle', '建立 10 個分鏡', () => addShots(10)],
@@ -201,29 +200,33 @@ function viewBoard(p) {
     ]);
     else if (act === 'selnone') { selected.clear(); redraw(); }
     else if (act === 'selbg') {
-      const d = popover(b, `<div class="swatches">${ROW_COLORS.map(c => `<button data-c="${c}" style="background:${c || '#fff'}" title="${c || '預設'}">${c ? '' : icon('format_color_reset')}</button>`).join('')}
-        <label title="自訂顏色">${icon('colorize')}<input type="color" value="#fff3c4"></label></div>`, 'above');
-      const apply = c => { closePop(); p.rows.forEach(r => { if (selected.has(r.id)) { if (c) r.bg = c; else delete r.bg; } }); save(p); redraw(); };
-      d.onclick = ev => { const x = ev.target.closest('[data-c]'); if (x) apply(x.dataset.c); };
-      $('input', d).onchange = ev => apply(ev.target.value);
+      const d = popover(b, SWATCHES(), 'above');
+      d.onclick = ev => { const x = ev.target.closest('[data-c]'); if (x) sel.bg(x.dataset.c); };
+      $('input', d).onchange = ev => sel.bg(ev.target.value);
     }
-    else if (act === 'seldel') { p.rows = p.rows.filter(r => !selected.has(r.id)); selected.clear(); save(p); redraw(); }
-    else if (act === 'seldup') { p.rows = p.rows.flatMap(r => selected.has(r.id) ? [r, { ...structuredClone(r), id: uid() }] : [r]); save(p); redraw(); }
-    else if (act === 'selins') menu(b, [
-      ['', '向前插入', () => addShots(1, p.rows.indexOf(selRows()[0]))],
-      ['', '向後插入', () => addShots(1, p.rows.indexOf(selRows().at(-1)) + 1)],
-    ], 'above');
-    else if (act === 'selmove') {
-      const move = at => { const sel = selRows(); const rest = p.rows.filter(r => !selected.has(r.id)); rest.splice(at(rest), 0, ...sel); p.rows = rest; save(p); redraw(); };
-      menu(b, [
-        ['', '移至最前', () => move(() => 0)],
-        ['', '輸入位置', async () => {
-          const v = await ask('移到第幾個鏡頭的位置', '1'); const n = parseInt(v); if (!n) return;
-          move(rest => { const shots = rest.filter(r => r.kind !== 'scene'); return n > shots.length ? rest.length : rest.indexOf(shots[n - 1]); });
-        }],
-        ['', '移至最後', () => move(rest => rest.length)],
-      ], 'above');
-    }
+    else if (act === 'seldel') sel.del();
+    else if (act === 'seldup') sel.dup();
+    else if (act === 'selins') menu(b, [['', '向前插入', sel.insBefore], ['', '向後插入', sel.insAfter]], 'above');
+    else if (act === 'selmove') menu(b, [['', '移至最前', sel.toTop], ['', '輸入位置', sel.toPos], ['', '移至最後', sel.toEnd]], 'above');
+  };
+
+  // ---- 對已選鏡頭的操作(底部工具列與右鍵選單共用) ----
+  const SWATCHES = () => `<div class="swatches">${ROW_COLORS.map(c => `<button data-c="${c}" style="background:${c || '#fff'}" title="${c || '預設'}">${c ? '' : icon('format_color_reset')}</button>`).join('')}
+    <label title="自訂顏色">${icon('colorize')}<input type="color" value="#fff3c4"></label></div>`;
+  const selRows = () => p.rows.filter(r => selected.has(r.id));
+  const moveSel = at => { const s = selRows(); const rest = p.rows.filter(r => !selected.has(r.id)); rest.splice(at(rest), 0, ...s); p.rows = rest; save(p); redraw(); };
+  const sel = {
+    bg: c => { closePop(); selRows().forEach(r => { if (c) r.bg = c; else delete r.bg; }); save(p); redraw(); },
+    del: () => { p.rows = p.rows.filter(r => !selected.has(r.id)); selected.clear(); save(p); redraw(); },
+    dup: () => { p.rows = p.rows.flatMap(r => selected.has(r.id) ? [r, { ...structuredClone(r), id: uid() }] : [r]); save(p); redraw(); },
+    insBefore: () => addShots(1, p.rows.indexOf(selRows()[0])),
+    insAfter: () => addShots(1, p.rows.indexOf(selRows().at(-1)) + 1),
+    toTop: () => moveSel(() => 0),
+    toEnd: () => moveSel(rest => rest.length),
+    toPos: async () => {
+      const v = await ask('移到第幾個鏡頭的位置', '1'); const n = parseInt(v); if (!n) return;
+      moveSel(rest => { const shots = rest.filter(r => r.kind !== 'scene'); return n > shots.length ? rest.length : rest.indexOf(shots[n - 1]); });
+    },
   };
 
   // ---- 貼上圖片(已點選或滑鼠停留的畫面格) ----
@@ -236,7 +239,7 @@ function viewBoard(p) {
     if (frame) { e.preventDefault(); setImg(rowOf(frame), frame.dataset.key, file); }
   };
 
-  // ---- 右鍵:選中該鏡頭,叫出底部工具列(欄位裡有反白文字時保留瀏覽器選單,方便複製) ----
+  // ---- 右鍵:選中該鏡頭,在游標旁開選單(欄位裡有反白文字時保留瀏覽器選單,方便複製) ----
   main.oncontextmenu = e => {
     const tr = e.target.closest('tr.shot'); if (!tr || batch.on) return;
     const t = e.target;
@@ -244,6 +247,20 @@ function viewBoard(p) {
     e.preventDefault();
     if (!selected.has(tr.dataset.id)) { selected.clear(); selected.add(tr.dataset.id); }
     redraw();
+    const x = e.clientX, y = e.clientY;
+    const items = [
+      ['arrow_upward', '向前插入鏡頭', sel.insBefore], ['arrow_downward', '向後插入鏡頭', sel.insAfter], ['content_copy', '複製鏡頭', sel.dup], null,
+      ['vertical_align_top', '移至最前', sel.toTop], ['vertical_align_bottom', '移至最後', sel.toEnd], ['low_priority', '移到指定位置…', sel.toPos], null,
+      ['delete', '刪除鏡頭', sel.del], null,
+    ];
+    const d = popover({ getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y - 6 }) },
+      items.map((it, i) => it ? `<button class="item" data-i="${i}">${icon(it[0])}${esc(it[1])}</button>` : '<hr>').join('') + SWATCHES(), 'below', 'ctx');
+    d.oncontextmenu = ev => ev.preventDefault();
+    d.onclick = ev => {
+      const c = ev.target.closest('[data-c]'); if (c) return sel.bg(c.dataset.c);
+      const b = ev.target.closest('.item'); if (b) { closePop(); items[b.dataset.i][2](); }
+    };
+    $('input', d).onchange = ev => sel.bg(ev.target.value);
   };
 
   // ---- 欄寬拖曳 ----
