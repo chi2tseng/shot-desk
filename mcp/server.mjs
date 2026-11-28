@@ -360,11 +360,23 @@ const httpAt = process.argv.indexOf('--http');
 if (httpAt > 0) {
   const { createServer } = await import('node:http');
   const port = Number(process.argv[httpAt + 1]) || 8787;
+  // 同一個埠也提供網站本身(只給白名單內的靜態檔),方便整包放在 NAS 上
+  const root = path.join(here, '..');
+  const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js' };
+  const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
+  const host = process.env.HOST || '127.0.0.1';
   createServer(async (req, res) => {
-    let body = ''; for await (const c of req) body += c;
-    const r = await handleHttp(req.method, req.url, req.headers, body);
-    res.writeHead(r.status, r.headers); res.end(r.body);
-  }).listen(port, '127.0.0.1', () => console.error(`shotdesk mcp http://127.0.0.1:${port}/mcp`));
+    const p = req.url.split('?')[0];
+    if (p === '/mcp' || p.startsWith('/mcp/')) {
+      let body = ''; for await (const c of req) body += c;
+      const r = await handleHttp(req.method, req.url, req.headers, body);
+      res.writeHead(r.status, r.headers); return res.end(r.body);
+    }
+    const f = STATIC[p];
+    if (!f || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] + '; charset=utf-8', 'cache-control': 'no-cache' });
+    res.end(readFileSync(path.join(root, f)));
+  }).listen(port, host, () => console.error(`shotdesk  site http://${host}:${port}/  mcp http://${host}:${port}/mcp`));
 } else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   createInterface({ input: process.stdin }).on('line', async line => {
     if (!line.trim()) return;
