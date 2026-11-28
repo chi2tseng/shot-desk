@@ -235,6 +235,16 @@ function viewBoard(p) {
     if (frame) { e.preventDefault(); setImg(rowOf(frame), frame.dataset.key, file); }
   };
 
+  // ---- 右鍵:選中該鏡頭,叫出底部工具列(欄位裡有反白文字時保留瀏覽器選單,方便複製) ----
+  main.oncontextmenu = e => {
+    const tr = e.target.closest('tr.shot'); if (!tr || batch.on) return;
+    const t = e.target;
+    if (t.matches('input,textarea') && t.selectionStart !== t.selectionEnd) return;
+    e.preventDefault();
+    if (!selected.has(tr.dataset.id)) { selected.clear(); selected.add(tr.dataset.id); }
+    redraw();
+  };
+
   // ---- 欄寬拖曳 ----
   main.ondblclick = e => { if (e.target.closest('.rzh') && s.rowH) { delete s.rowH; save(p); redraw(); } };
   main.onpointerdown = e => {
