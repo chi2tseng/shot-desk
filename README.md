@@ -42,4 +42,14 @@ delete_shots、move_shots、edit_scenes、edit_columns、edit_plans、update_cal
 網址(HTTP):`node mcp/server.mjs --http 8787`,端點 `/mcp`。對外開放時務必設 `SHOTDESK_TOKEN` 與 `SHOTDESK_KEY`
 (呼叫端帶 `Authorization: Bearer <key>`,或用 `/mcp/<key>`)。
 
+## 自己架(NAS / Docker):Google 登入,資料存在自己的機器
+
+用 `docker-compose.yml` 起一個容器(先在旁邊建好 `data` 資料夾)。設了 `SHOTDESK_DATA` 後不再用 GitHub:
+專案存 `data/projects/<id>.json`,圖片存 `data/images/`,網頁與 MCP 讀寫同一份。
+
+1. Google Cloud Console → API 和服務 → 憑證 → 建立 OAuth 用戶端 ID(網頁應用程式),
+   「已授權的 JavaScript 來源」填網站網址(例 `https://example.com:8443`)。
+2. compose 填 `GOOGLE_CLIENT_ID`、`SHOTDESK_USERS`(允許的信箱),要給 agent 用再填 `SHOTDESK_KEY`。
+3. 對外請走 HTTPS(反向代理)。開網站會跳出 Google 登入,名單內的帳號共用同一份資料。
+
 網頁每 30 秒自動拉取,agent 改的內容會自己出現。

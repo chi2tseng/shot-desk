@@ -3,8 +3,13 @@
    零相依,stdio JSON-RPC。設定:
      SHOTDESK_REPO   owner/repo(必填,例 me/shotdesk-data)
      SHOTDESK_TOKEN  GitHub token(選填;沒給就用本機 git 已存的 GitHub 登入)
-     SHOTDESK_SITE   網站網址(選填,用來回傳可點的專案連結) */
-import { readFileSync, statSync } from 'node:fs';
+     SHOTDESK_SITE   網站網址(選填,用來回傳可點的專案連結)
+   存在本機 / NAS 而不是 GitHub(網址模式用):
+     SHOTDESK_DATA     資料夾路徑;設了就不用 GitHub,專案與圖片存成檔案
+     GOOGLE_CLIENT_ID  Google OAuth 用戶端 ID(網頁用 Google 登入)
+     SHOTDESK_USERS    允許登入的 Google 信箱,逗號分隔 */
+import { readFileSync, statSync, existsSync, readdirSync, mkdirSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +21,79 @@ const M = vm.runInNewContext(readFileSync(path.join(here, '..', 'model.js'), 'ut
   + '\n;({ uid, DEFAULT_COLS, newRow, normalize, shotsOf, totalDur, numbering, sceneNos })');
 const REPO = process.env.SHOTDESK_REPO;
 const SITE = (process.env.SHOTDESK_SITE || '').replace(/\/$/, '');
+
+// ---------- 檔案儲存(SHOTDESK_DATA):回應格式比照 GitHub Contents API,網頁與工具共用同一套邏輯 ----------
+const DATA = process.env.SHOTDESK_DATA;
+const sha1 = b => createHash('sha1').update(b).digest('hex');
+function fsApi(p, { method = 'GET', body } = {}) {
+  const j = (status, o = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  const m = /^contents\/(projects|images)(?:\/([\w-]+\.(?:json|jpg)))?$/.exec(p);
+  if (!m) return j(404, { message: 'not found' });
+  const dir = path.join(DATA, m[1]);
+  if (!m[2]) {
+    if (method !== 'GET') return j(405);
+    if (!existsSync(dir)) return j(404, { message: 'empty' });
+    return j(200, readdirSync(dir).filter(n => !n.endsWith('.tmp')).map(name => ({ name, sha: sha1(readFileSync(path.join(dir, name))) })));
+  }
+  const file = path.join(dir, m[2]);
+  const cur = existsSync(file) ? readFileSync(file) : null;
+  if (method === 'GET') return cur ? new Response(cur, { status: 200, headers: { 'content-type': m[2].endsWith('.jpg') ? 'image/jpeg' : 'application/json' } }) : j(404, { message: 'not found' });
+  if (method === 'DELETE') {
+    if (!cur) return j(404, { message: 'not found' });
+    if (body?.sha && body.sha !== sha1(cur)) return j(409, { message: 'sha mismatch' });
+    unlinkSync(file); return j(200);
+  }
+  if (method === 'PUT') {
+    if (cur && !body?.sha) return j(422, { message: 'exists' });
+    if (cur && body.sha !== sha1(cur)) return j(409, { message: 'sha mismatch' });
+    const buf = Buffer.from(body?.content || '', 'base64');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file + '.tmp', buf); renameSync(file + '.tmp', file);
+    return j(cur ? 200 : 201, { content: { sha: sha1(buf) } });
+  }
+  return j(405);
+}
+
+// ---------- 登入(Google)----------
+const GCID = process.env.GOOGLE_CLIENT_ID || '';
+const USERS = (process.env.SHOTDESK_USERS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+let secret;
+function getSecret() {
+  if (secret) return secret;
+  const f = path.join(DATA, '.secret');
+  if (!existsSync(f)) { mkdirSync(DATA, { recursive: true }); writeFileSync(f, randomBytes(32).toString('hex'), { mode: 0o600 }); }
+  return secret = readFileSync(f, 'utf8');
+}
+const sign = s => createHmac('sha256', getSecret()).update(s).digest('base64url');
+function makeSession(email) {
+  const b = Buffer.from(JSON.stringify({ e: email, x: Date.now() + 30 * 864e5 })).toString('base64url');
+  return b + '.' + sign(b);
+}
+function checkSession(auth) {
+  const [b, s] = (auth || '').replace(/^Bearer /, '').split('.');
+  if (!b || !s) return null;
+  const a = Buffer.from(s), c = Buffer.from(sign(b));
+  if (a.length !== c.length || !timingSafeEqual(a, c)) return null;
+  try { const o = JSON.parse(Buffer.from(b, 'base64url')); return o.x > Date.now() && USERS.includes(o.e) ? o.e : null; } catch { return null; }
+}
+export async function handleApi(method, p, headers, bodyText) {
+  const j = (status, o = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  if (!DATA) return j(404, { error: 'not found' });
+  if (p === '/api/config') return j(200, { google: GCID || null });
+  let body; try { body = bodyText ? JSON.parse(bodyText) : undefined; } catch { return j(400, { error: 'bad json' }); }
+  if (p === '/api/login' && method === 'POST') {
+    if (!GCID || !USERS.length) return j(503, { error: '伺服器尚未設定 GOOGLE_CLIENT_ID / SHOTDESK_USERS' });
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(body?.credential || ''));
+    const t = r.ok ? await r.json() : {};
+    const email = (t.email || '').toLowerCase();
+    if (t.aud !== GCID || String(t.email_verified) !== 'true' || !email) return j(401, { error: 'Google 登入驗證失敗' });
+    if (!USERS.includes(email)) return j(403, { error: `${email} 不在允許名單內` });
+    return j(200, { session: makeSession(email), email });
+  }
+  if (!p.startsWith('/api/contents/')) return j(404, { error: 'not found' });
+  if (!checkSession(headers.authorization)) return j(401, { error: 'unauthorized' });
+  return fsApi(p.slice(5), { method, body });
+}
 
 // ---------- GitHub ----------
 let token;
@@ -30,6 +108,11 @@ function getToken() {
   return token;
 }
 async function gh(p, { method = 'GET', body, raw = false, ok = [] } = {}) {
+  if (DATA) {
+    const r = fsApi(p, { method, body });
+    if (!r.ok && !ok.includes(r.status)) throw new Error(`儲存 ${method} ${p} → ${r.status}`);
+    return r;
+  }
   if (!REPO) throw new Error('未設定 SHOTDESK_REPO(owner/repo)');
   const r = await fetch(`https://api.github.com/repos/${REPO}/${p}`, {
     method,
@@ -373,6 +456,12 @@ if (httpAt > 0) {
       let body = ''; for await (const c of req) body += c;
       const r = await handleHttp(req.method, req.url, req.headers, body);
       res.writeHead(r.status, r.headers); return res.end(r.body);
+    }
+    if (p.startsWith('/api/')) {
+      let body = ''; for await (const c of req) { body += c; if (body.length > 40e6) { res.writeHead(413); return res.end(); } }
+      const r = await handleApi(req.method, p, req.headers, body).catch(e => new Response(JSON.stringify({ error: e.message }), { status: 500 }));
+      res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });
+      return res.end(Buffer.from(await r.arrayBuffer()));
     }
     const f = STATIC[p];
     if (!f || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }

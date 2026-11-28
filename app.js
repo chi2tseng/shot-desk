@@ -132,14 +132,20 @@ function setCloud(state, error = '') {
   if (b) { b.className = 'btn icon ghost ' + state; b.title = CLOUD_TIP[state] + (error ? ':' + error : ''); b.innerHTML = icon(CLOUD_ICON[state]); }
 }
 async function gh(path, { method = 'GET', body, raw = false, ok = [], cfg = cloud.cfg } = {}) {
-  const r = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path ? '/' + path : ''}`, {
-    method, cache: 'no-store',
-    headers: { Authorization: `Bearer ${cfg.token}`, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    body: body && JSON.stringify(body),
-  });
+  const r = cfg.nas
+    ? await fetch('api/' + path, { method, cache: 'no-store', headers: { Authorization: `Bearer ${cfg.session}` }, body: body && JSON.stringify(body) })
+    : await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path ? '/' + path : ''}`, {
+      method, cache: 'no-store',
+      headers: { Authorization: `Bearer ${cfg.token}`, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: body && JSON.stringify(body),
+    });
+  if (cfg.nas && r.status === 401) {
+    localStorage.removeItem('shotdesk.cloud'); cloud.cfg = null;
+    throw new Error('登入已過期,請重新登入');
+  }
   if (!r.ok && !ok.includes(r.status)) {
     const why = { 401: 'token 無效或過期', 403: 'token 權限不足', 404: '找不到 repo 或檔案' }[r.status] || '';
-    throw new Error(`GitHub ${r.status} ${why}`);
+    throw new Error(cfg.nas ? `儲存失敗 ${r.status}` : `GitHub ${r.status} ${why}`);
   }
   return r;
 }
@@ -218,7 +224,53 @@ async function sync() {
   if (cloud.again) { cloud.again = false; scheduleSync(1000); }
 }
 
+// 網站由 ShotDesk server(NAS)提供時:用 Google 登入,資料存在 server 上
+let nasGoogle = null;
+fetch('api/config').then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
+  nasGoogle = j && j.google || null;
+  if (nasGoogle && !cloud.cfg) cloudDialog();
+});
+const loadGsi = () => window.google?.accounts ? Promise.resolve() : new Promise((res, rej) => {
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('無法載入 Google 登入'));
+  document.head.append(s);
+});
+function nasDialog() {
+  const c = cloud.cfg?.nas ? cloud.cfg : null;
+  const last = Number(localStorage.getItem('shotdesk.lastSync'));
+  const d = dialog(`<form method="dialog">
+    <h3>雲端儲存</h3>
+    ${c ? `<div class="hint">已登入 ${esc(c.email)}。${last ? '上次同步 ' + fmtDate(last) : ''}</div>`
+        : `<div class="hint">用 Google 帳號登入,專案存在 NAS。</div><div id="gbtn" style="margin:14px 0;min-height:44px"></div>`}
+    <div class="err">${esc(cloud.error)}</div>
+    <menu>
+      ${c ? `<button class="btn danger" type="button" onclick="this.closest('dialog').close('off')">登出</button>` : ''}
+      <span class="grow"></span>${CANCEL}
+    </menu></form>`);
+  d.addEventListener('close', () => {
+    if (d.returnValue === 'off') { localStorage.removeItem('shotdesk.cloud'); cloud.cfg = null; setCloud('off'); }
+  });
+  if (c) return;
+  loadGsi().then(() => {
+    google.accounts.id.initialize({
+      client_id: nasGoogle,
+      callback: async ({ credential }) => {
+        try {
+          const r = await fetch('api/login', { method: 'POST', body: JSON.stringify({ credential }) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || '登入失敗');
+          cloud.cfg = { nas: true, session: j.session, email: j.email };
+          localStorage.setItem('shotdesk.cloud', JSON.stringify(cloud.cfg));
+          d.close(); sync();
+        } catch (e) { $('.err', d).textContent = e.message; }
+      },
+    });
+    google.accounts.id.renderButton($('#gbtn', d), { theme: 'outline', size: 'large', locale: 'zh-TW' });
+  }).catch(e => { $('.err', d).textContent = e.message; });
+}
+
 function cloudDialog() {
+  if (nasGoogle) return nasDialog();
   const c = cloud.cfg || { owner: '', repo: 'shotdesk-data', token: '' };
   const last = Number(localStorage.getItem('shotdesk.lastSync'));
   const d = dialog(`<form method="dialog">
