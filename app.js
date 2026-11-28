@@ -262,11 +262,11 @@ function nasDialog(user = '') {
     const d = dialog(`<form method="dialog">
       <h3>帳號</h3>
       <div class="hint">已登入 ${esc(c.name)}。${last ? '上次同步 ' + fmtDate(last) : ''}</div>
-      <label>給 agent 用的網址(MCP)</label><input class="field" readonly value="${esc(location.origin + '/mcp/' + c.mcp)}" onclick="this.select()">
+      <label>給 agent 用的網址(MCP)</label><input class="field" readonly value="${esc(location.origin + '/mcp/' + c.mcp)}" data-selall>
       <div class="hint">這個網址等同密碼,不要公開。</div>
       <div class="err">${esc(cloud.error)}</div>
       <menu>
-        <button class="btn danger" type="button" onclick="this.closest('dialog').close('off')">登出</button>
+        <button class="btn danger" type="button" data-close="off">登出</button>
         <span class="grow"></span>${CANCEL.replace('取消', '關閉')}
       </menu></form>`);
     d.addEventListener('close', () => { if (d.returnValue === 'off') nasLogout(); });
@@ -281,7 +281,7 @@ function nasDialog(user = '') {
     <div class="err">${esc(cloud.error)}</div>
     <menu>
       ${CANCEL}<span class="grow"></span>
-      ${nasCfg.signup ? `<button class="btn" type="button" onclick="this.closest('dialog').close('register')">註冊</button>` : ''}
+      ${nasCfg.signup ? `<button class="btn" type="button" data-close="register">註冊</button>` : ''}
       <button class="btn primary" value="login">登入</button>
     </menu></form>`);
   d.addEventListener('close', async () => {
@@ -316,7 +316,7 @@ function cloudDialog() {
     <div class="hint">token 只存在這個瀏覽器。${last ? '上次同步 ' + fmtDate(last) : ''}</div>
     <div class="err">${esc(cloud.error)}</div>
     <menu>
-      ${cloud.cfg ? `<button class="btn danger" type="button" onclick="this.closest('dialog').close('off')">中斷連線</button>` : ''}
+      ${cloud.cfg ? `<button class="btn danger" type="button" data-close="off">中斷連線</button>` : ''}
       <span class="grow"></span>${CANCEL}
       <button class="btn primary" value="ok">儲存並同步</button>
     </menu></form>`);
@@ -335,7 +335,7 @@ function cloudDialog() {
 }
 
 // ---------- ui primitives ----------
-const CANCEL = `<button class="btn" type="button" onclick="this.closest('dialog').close('')">取消</button>`;
+const CANCEL = `<button class="btn" type="button" data-close="">取消</button>`;
 function dialog(html, cls = '') {
   closePop();
   const d = document.createElement('dialog');
@@ -343,6 +343,8 @@ function dialog(html, cls = '') {
   d.innerHTML = html;
   document.body.append(d);
   d.addEventListener('close', () => d.remove());
+  // 按鈕行為用 data 屬性 + 事件委派(內容安全政策不允許寫在 HTML 裡的 onclick)
+  d.addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) d.close(b.dataset.close); else if (e.target.matches('[data-selall]')) e.target.select(); });
   d.showModal();
   return d;
 }
