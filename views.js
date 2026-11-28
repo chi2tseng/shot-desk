@@ -151,9 +151,10 @@ function viewBoard(p) {
     }
     if (!b) {
       if (frame && row && !frame.querySelector('img')) {
-        const id = row.id + '|' + frame.dataset.key;
-        if (armed === id) pickFiles(false, f => f[0] && setImg(row, frame.dataset.key, f[0]));
-        else { armed = id; redraw(); }
+        // 點一下就開上傳;同時標記這一格,取消選檔後仍可直接 Ctrl+V 貼圖
+        const id = row.id + '|' + frame.dataset.key, key = frame.dataset.key;
+        if (armed !== id) { armed = id; redraw(); }
+        pickFiles(false, f => f[0] && setImg(row, key, f[0]));
       } else if (e.target.classList.contains('selinp') && row) {
         dropdown(e.target, colOf(p, e.target.dataset.key).options, v => { row.c[e.target.dataset.key] = v; save(p); });
       } else if (e.target.classList.contains('chip') && row) {
