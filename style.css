@@ -118,7 +118,8 @@ tr:hover .selc, th .selc { display: grid; }
 .board td textarea, .board td input[type=text], .board td input[type=number] { width: 100%; border: 0; background: none; resize: none; padding: 6px; border-radius: 6px; field-sizing: content; min-height: 30px; display: block; text-align: inherit; }
 .board td ::placeholder { color: #c8ccd4; }
 .board td textarea:focus, .board td input:focus { outline: 0; }
-.board tr.shot td:has(> textarea, > input) { cursor: text; }
+.board tr.shot td textarea, .board tr.shot td input { cursor: default; }
+.board tr.shot td textarea:focus, .board tr.shot td input:focus, .board tr.shot td:has(> textarea:focus, > input:focus) { cursor: text; }
 .board tr.shot td:not(.no):has(> textarea:focus, > input:focus) { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
 .board.al-left td:not(.no):not(.s0), .board.al-lefttop td:not(.no):not(.s0) { text-align: left; }
 .board.al-lefttop td { vertical-align: top; }
