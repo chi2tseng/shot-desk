@@ -370,6 +370,7 @@ const formDialog = (title, fields, values = {}, okLabel = '確定') => new Promi
 });
 const popOut = e => { if (!e.target.closest('.pop')) closePop(); };
 function closePop() { $$('.pop').forEach(x => x.remove()); document.removeEventListener('pointerdown', popOut, true); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pop.ctx')) closePop(); });
 /* place: 'below'(預設) | 'above' | 'left' */
 function popover(anchor, html, place = 'below', cls = '') {
   closePop();
