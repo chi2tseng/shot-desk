@@ -525,8 +525,8 @@ if (httpAt > 0) {
   REMOTE = true;
   // 同一個埠也提供網站本身(只給白名單內的靜態檔),方便整包放在 NAS 上
   const root = path.join(here, '..');
-  const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js', '/logo.svg': 'logo.svg' };
-  const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml' };
+  const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/model.js': 'model.js', '/app.js': 'app.js', '/views.js': 'views.js', '/logo.svg': 'logo.svg', '/apple-touch-icon.png': 'apple-touch-icon.png' };
+  const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', png: 'image/png' };
   const host = process.env.HOST || '127.0.0.1';
   const SEC = {
     'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
@@ -551,7 +551,7 @@ if (httpAt > 0) {
     }
     const f = STATIC[p];
     if (!f || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] + '; charset=utf-8', 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': TYPES[f.split('.').pop()],'cache-control': 'no-cache' });
     res.end(readFileSync(path.join(root, f)));
   };
   createServer((req, res) => serve(req, res).catch(e => { console.error('request failed', e?.message || e); if (!res.headersSent) res.writeHead(500); res.end(); })).listen(port, host, () => console.error(`shotdesk  site http://${host}:${port}/  mcp http://${host}:${port}/mcp`));
