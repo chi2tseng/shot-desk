@@ -160,7 +160,7 @@ async function sync() {
   if (!cloud.cfg) return;
   if (cloud.running) { cloud.again = true; return; }
   cloud.running = true; setCloud('busy');
-  let changed = false;
+  const changed = new Set(); // 內容被雲端改過的專案
   try {
     const lr = await gh('contents/projects', { ok: [404] });
     const list = lr.status === 404 ? [] : await lr.json();
@@ -188,14 +188,14 @@ async function sync() {
         await idb.set('projects', id, rp); await idb.set('meta', id, { sha, dirty: false });
       }
       if (hist.id === id) hist.id = null;
-      changed = true;
+      changed.add(id);
     }
     for (const p of [...projects]) {
       const m = await meta(p.id);
       if (m.sha && !remote.has(p.id) && !m.dirty) {
         projects.splice(projects.indexOf(p), 1);
         await idb.del('projects', p.id); await idb.del('meta', p.id);
-        changed = true;
+        changed.add(p.id);
       }
     }
     for (const p of projects) {
@@ -220,7 +220,9 @@ async function sync() {
     setCloud('error', e.message);
   }
   cloud.running = false;
-  if (changed && !document.activeElement?.matches('input,textarea') && !$('dialog')) render();
+  // 只在畫面上看得到變動時才重畫:首頁(專案列表),或正在看的那個專案被改了
+  const viewing = location.hash.match(/^#\/p\/([^/]+)/)?.[1];
+  if (changed.size && (!viewing || changed.has(viewing)) && !document.activeElement?.matches('input,textarea') && !$('dialog')) render();
   if (cloud.again) { cloud.again = false; scheduleSync(1000); }
 }
 

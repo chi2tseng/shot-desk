@@ -29,6 +29,21 @@ function viewBoard(p) {
   const rowOf = el => p.rows.find(r => r.id === el.closest('tr[data-id]')?.dataset.id);
   const sceneCount = r => { let n = 0; for (let i = p.rows.indexOf(r) + 1; i < p.rows.length && p.rows[i].kind !== 'scene'; i++) n++; return n; };
 
+  const allSelected = () => { const a = shown(); return a.length > 0 && a.every(r => selected.has(r.id)); };
+  const selAllHTML = () => selected.size && !batch.on ? `<button class="selc ${allSelected() ? 'on' : ''}" data-act="selall">${allSelected() ? icon('check') : ''}</button>` : '';
+  const selbarHTML = () => selected.size ? `<div class="selbar"><b>已選中 ${selected.size} 個項目</b><button data-act="selins">${icon('playlist_add')}插入鏡頭</button><button data-act="selmove">${icon('low_priority')}移動鏡頭</button><button data-act="seldup">${icon('content_copy')}複製鏡頭</button><button data-act="selbg">${icon('format_color_fill')}底色</button><button data-act="seldel">${icon('delete')}刪除鏡頭</button><button data-act="selnone">${icon('block')}取消選擇</button></div>` : '';
+  // 只有「選取狀態」變了:就地改樣式,不重畫整張表(鏡頭多時整張重畫會卡住畫面)
+  const resel = () => {
+    $$('tr.shot', main).forEach(tr => {
+      const on = selected.has(tr.dataset.id);
+      if (tr.classList.contains('sel') === on) return;
+      tr.classList.toggle('sel', on);
+      const b = $('.selc', tr); if (b) { b.classList.toggle('on', on); b.innerHTML = on ? icon('check') : ''; }
+    });
+    const th = $('th.s1', main); $('.selc', th)?.remove(); th.insertAdjacentHTML('afterbegin', selAllHTML());
+    $('.selbar', main)?.remove(); main.insertAdjacentHTML('beforeend', selbarHTML());
+  };
+
   const cellHTML = (col, r) => {
     const v = r.c[col.key];
     if (batch.on) {
@@ -68,7 +83,6 @@ function viewBoard(p) {
       ${cols.map(c => cellHTML(c, r)).join('')}<td></td></tr>`;
   }).join('');
 
-  const allSel = shown().length && shown().every(r => selected.has(r.id));
   main.innerHTML = `
     <div class="toolbar">${batch.on ? '<h2>批次編輯模式</h2>' : `<h2>製作分鏡</h2>
       <div class="split"><button class="btn primary" data-act="add">${icon('add')}新建</button><button class="btn primary" data-act="addmenu">${icon('expand_more')}</button></div>
@@ -84,7 +98,7 @@ function viewBoard(p) {
       <colgroup><col style="width:${S0}px"><col style="width:${s.noWidth}px">${cols.map(c => `<col style="width:${c.width}px">`).join('')}<col style="width:${mob ? 24 : 60}px"></colgroup>
       <thead><tr>
         <th class="sticky s0">排序</th>
-        <th class="sticky s1" data-col="__no">${selected.size && !batch.on ? `<button class="selc ${allSel ? 'on' : ''}" data-act="selall">${allSel ? icon('check') : ''}</button>` : ''}鏡號<i class="rz"></i></th>
+        <th class="sticky s1" data-col="__no">${selAllHTML()}鏡號<i class="rz"></i></th>
         ${cols.map(c => `<th data-col="${c.key}"><span class="hl">${esc(c.label)}</span>${batch.on ? '' : `<button class="hbtn" data-act="colmenu">${icon('expand_more')}</button>`}<i class="rz"></i></th>`).join('')}
         <th>${batch.on ? '' : `<button class="hadd" data-act="addcol" title="新增自訂欄">${icon('add')}</button>`}</th>
       </tr></thead>
@@ -93,7 +107,7 @@ function viewBoard(p) {
     <div class="foot"></div>
     ${batch.on ? `<div class="hints"><span><kbd>左鍵</kbd>單選儲存格</span><span><kbd>Ctrl</kbd><kbd>左鍵</kbd>多選 / 反選</span><span><kbd>Shift</kbd><kbd>左鍵</kbd>範圍選取</span><span><kbd>Esc</kbd>退出批次編輯</span></div>
       <div class="selbar"><b>已選中 ${batch.sel.size} 個儲存格</b><button data-act="binput">${icon('edit_note')}批次輸入</button><button data-act="bpaste">${icon('content_paste')}批次貼上</button><button data-act="bclear">${icon('delete')}清空內容</button><button data-act="bexit">${icon('block')}退出批次編輯</button></div>`
-    : selected.size ? `<div class="selbar"><b>已選中 ${selected.size} 個項目</b><button data-act="selins">${icon('playlist_add')}插入鏡頭</button><button data-act="selmove">${icon('low_priority')}移動鏡頭</button><button data-act="seldup">${icon('content_copy')}複製鏡頭</button><button data-act="selbg">${icon('format_color_fill')}底色</button><button data-act="seldel">${icon('delete')}刪除鏡頭</button><button data-act="selnone">${icon('block')}取消選擇</button></div>` : ''}`;
+    : selbarHTML()}`;
   hydrate(main);
   const wrap = $('.tablewrap', main);
   wrap.scrollLeft = keep[0]; wrap.scrollTop = keep[1];
@@ -166,7 +180,11 @@ function viewBoard(p) {
       if (frame && row && !frame.querySelector('img')) {
         // 點一下就開上傳;同時標記這一格,取消選檔後仍可直接 Ctrl+V 貼圖
         const id = row.id + '|' + frame.dataset.key, key = frame.dataset.key;
-        if (armed !== id) { armed = id; redraw(); }
+        if (armed !== id) {
+          armed = id;
+          $$('.frame.armed', main).forEach(f => { f.classList.remove('armed'); f.innerHTML = icon('add'); });
+          frame.classList.add('armed'); frame.innerHTML = '<small>點擊上傳圖片<br>或使用鍵盤貼上圖片</small>';
+        }
         pickFiles(false, f => f[0] && setImg(row, key, f[0]));
       } else if (e.target.classList.contains('selinp') && row) {
         dropdown(e.target, colOf(p, e.target.dataset.key).options, v => { row.c[e.target.dataset.key] = v; save(p); });
@@ -192,7 +210,7 @@ function viewBoard(p) {
       ['add_box', '建立場', () => { p.rows.push(newRow('scene')); save(p); redraw(); }],
     ]);
     else if (act === 'batch') { batch.on = true; batch.sel.clear(); batch.anchor = null; selected.clear(); armed = null; redraw(); toast('已進入批次編輯模式,快捷鍵說明在左下角'); }
-    else if (act === 'selmenu') menu(b, [['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); redraw(); }]]);
+    else if (act === 'selmenu') menu(b, [['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); resel(); }]]);
     else if (act === 'filter') {
       const shots = shotsOf(p), uniq = a => [...new Set(a)];
       const bgs = uniq(shots.map(r => r.bg || '')).sort();
@@ -215,7 +233,7 @@ function viewBoard(p) {
     }
     else if (act === 'msettings') { const go = a => () => $(`.toolbar [data-act="${a}"]`, main).click(); menu(b, [
       ['view_column', '欄位設定', go('columns')], ['format_list_bulleted', '分鏡設定', go('settings')], null,
-      ['edit_square', '批次模式', go('batch')], ['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); redraw(); }],
+      ['edit_square', '批次模式', go('batch')], ['select', '選中空鏡頭', () => { p.rows.filter(r => isEmptyShot(r) && filtPass(r)).forEach(r => selected.add(r.id)); resel(); }],
     ]); }
     else if (act === 'settings') settingsPop(p, redraw);
     else if (act === 'columns') columnsPop(p, redraw);
@@ -233,8 +251,8 @@ function viewBoard(p) {
     }
     else if (act === 'insbefore') addShots(1, p.rows.indexOf(row));
     else if (act === 'insafter') addShots(1, p.rows.indexOf(row) + 1);
-    else if (act === 'togglesel') { selected.has(row.id) ? selected.delete(row.id) : selected.add(row.id); redraw(); }
-    else if (act === 'selall') { const all = shown(); all.every(r => selected.has(r.id)) ? selected.clear() : all.forEach(r => selected.add(r.id)); redraw(); }
+    else if (act === 'togglesel') { selected.has(row.id) ? selected.delete(row.id) : selected.add(row.id); resel(); }
+    else if (act === 'selall') { const all = shown(); all.every(r => selected.has(r.id)) ? selected.clear() : all.forEach(r => selected.add(r.id)); resel(); }
     else if (act === 'imgpick') pickFiles(false, f => f[0] && setImg(row, frame.dataset.key, f[0]));
     else if (act === 'imgdel') { row.c[frame.dataset.key] = ''; save(p); redraw(); }
     else if (act === 'collapse') { row.collapsed = !row.collapsed; save(p); redraw(); }
@@ -243,7 +261,7 @@ function viewBoard(p) {
       ['settings', '設定場', () => sceneSettings(p, redraw)],
       ['delete', '刪除場', async () => { if (await confirmBox('刪除場', '確定要刪除這個場嗎?場內的鏡頭會保留', '徹底刪除', true)) { p.rows.splice(p.rows.indexOf(row), 1); save(p); redraw(); } }],
     ]);
-    else if (act === 'selnone') { selected.clear(); redraw(); }
+    else if (act === 'selnone') { selected.clear(); resel(); }
     else if (act === 'selbg') {
       const d = popover(b, SWATCHES(), 'above');
       d.onclick = ev => { const x = ev.target.closest('[data-c]'); if (x) sel.bg(x.dataset.c); };
@@ -291,7 +309,7 @@ function viewBoard(p) {
     if (t.matches('input,textarea') && t.selectionStart !== t.selectionEnd) return;
     e.preventDefault();
     if (!selected.has(tr.dataset.id)) { selected.clear(); selected.add(tr.dataset.id); }
-    redraw();
+    resel();
     const x = e.clientX, y = e.clientY;
     const items = [
       ['arrow_upward', '向前插入鏡頭', sel.insBefore], ['arrow_downward', '向後插入鏡頭', sel.insAfter], ['content_copy', '複製鏡頭', sel.dup], null,
