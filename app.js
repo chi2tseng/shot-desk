@@ -149,6 +149,8 @@ async function gh(path, { method = 'GET', body, raw = false, ok = [], cfg = clou
   }
   return r;
 }
+// data: 網址 → Blob。不用 fetch(data:…),那會被內容安全政策的 connect-src 擋掉
+const dataBlob = url => { const [head, body] = url.split(','); return new Blob([Uint8Array.from(atob(body), c => c.charCodeAt(0))], { type: head.match(/^data:([^;]+)/)?.[1] || 'image/jpeg' }); };
 const b64 = blob => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result.split(',')[1]); f.readAsDataURL(blob); });
 const imageIds = p => p.rows.flatMap(r => p.columns.filter(c => c.type === 'image').map(c => r.c[c.key]).filter(Boolean));
 const tombs = () => JSON.parse(localStorage.getItem('shotdesk.tombs') || '[]');
@@ -481,7 +483,7 @@ function viewHome(trash) {
         try {
           const data = JSON.parse(await files[0].text());
           const np = normalize({ ...data.project, id: uid(), deleted: 0 });
-          for (const [id, url] of Object.entries(data.images || {})) await idb.set('images', id, await (await fetch(url)).blob());
+          for (const [id, url] of Object.entries(data.images || {})) await idb.set('images', id, dataBlob(url));
           projects.push(np); await save(np); viewHome(false);
         } catch { confirmBox('無法匯入', '檔案格式不對'); }
       }, '.json');
